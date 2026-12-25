@@ -1,0 +1,59 @@
+.stack.time-picker { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.time-picker .field input { height: 40px; }
+.time-picker .row { font-size: 13px; }
+.time-matches { max-height: min(31dvh, 270px); overflow-y: auto; scrollbar-width: thin; }
+.time-match { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.time-match button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding-block: 8px;
+}
+.match-info { display: grid; min-width: 0; }
+.match-info .muted { font-size: 12px; }
+.time-match .time { color: var(--ink); }
+.time-source { display: grid; place-items: center; flex: 0 0 34px; min-height: 36px; color: var(--muted); }
+.time-match button:hover .game-title, .time-source:hover { color: var(--rose); }
+@media (max-width: 380px) {
+  .time-picker .pair:first-of-type { grid-template-columns: 1fr 1.45fr; }
+  .time-picker select { padding-inline: 5px; font-size: 13px; }
+  .pick-actions { flex-direction: column-reverse; align-items: stretch; }
+}
+
+.pick-deck { position: relative; width: 100%; aspect-ratio: 2 / 3; }
+.pick-deck .small-cover { position: absolute; inset: 0; width: 100%; }
+.pick-deck .small-cover + .small-cover { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pick.drawing { container-type: inline-size; animation: none; }
+  .drawing .pick-deck { animation: settle-cover .65s cubic-bezier(.3, .7, .35, 1); }
+  .drawing .small-cover { box-shadow: 0 5px 14px #0008; }
+  .drawing .small-cover + .small-cover {
+    display: block;
+    transform-origin: 50% 80%;
+    animation: shuffle-cover .28s ease-in both;
+    --side: 1;
+  }
+  .drawing .small-cover:nth-last-child(2) { --side: -1; animation-delay: .1s; }
+  .drawing .small-cover:nth-last-child(3) { animation-delay: .2s; }
+  .pick.drawing > :last-child, .pick.drawing ~ :is(.pick-actions, .link) { animation: reveal-pick .14s .51s backwards; }
+}
+
+@keyframes shuffle-cover {
+  from { transform: rotate(calc(4deg * var(--side))); }
+  55% { opacity: 1; transform: translateX(calc(24% * var(--side))) rotate(calc(10deg * var(--side))); }
+  to { visibility: hidden; opacity: 0; transform: translate(calc(55% * var(--side)), -9%) rotate(calc(17deg * var(--side))); }
+}
+@keyframes settle-cover {
+  0%, 42% { transform: translateX(calc(50cqw - 50%)) scale(.93); }
+  66% { transform: translateX(calc(50cqw - 50%)) scale(1.04); }
+  90% { transform: translateX(-3%) rotate(-1.5deg); }
+  to { transform: none; }
+}
+@keyframes reveal-pick {
+  from { opacity: 0; visibility: hidden; transform: translateY(4px); }
+  to { opacity: 1; visibility: visible; transform: none; }
+}

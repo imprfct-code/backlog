@@ -1,26 +1,38 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { ArrowLeft, ArrowRight, Pencil, Plus, RotateCcw, Search, X } from 'lucide-react'
-import { statuses, type Game, type TierRow } from '../shared'
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, Pencil, Plus, RotateCcw, Search, Share2, X } from 'lucide-react'
+import { statuses, withoutGames, type Game, type TierRow } from '../shared'
 import { api } from './api'
 import { Cover, Modal } from './ui'
 import './tier.css'
 
-type Props = { games: Game[]; guest: boolean; add: () => void }
+type Props = { games: Game[]; guest: boolean; add: () => void; signIn: () => void }
+type SavedBoard = { rows: TierRow[]; shareId: string | null }
+type PublicBoard = {
+  author: string
+  rows: { label: string; games: Pick<Game, 'title' | 'cover' | 'platform'>[] }[]
+}
 type Drop = { tier: number; before?: string }
 
 const guestKey = 'backlog.guest.tiers'
 const defaultRows = (): TierRow[] => ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
 let pendingSave = Promise.resolve()
 
-async function loadRows(guest: boolean): Promise<TierRow[]> {
-  if (guest) return JSON.parse(localStorage.getItem(guestKey) ?? '[]')
-  await pendingSave
-  return (await api<{ rows: TierRow[] }>('/api/tiers')).rows
+export function clearGuestRankings(ids: Set<string>) {
+  const saved = localStorage.getItem(guestKey)
+  if (saved) localStorage.setItem(guestKey, JSON.stringify(withoutGames(JSON.parse(saved), ids)))
 }
 
-export function TierList({ games, guest, add }: Props) {
+async function loadBoard(guest: boolean): Promise<SavedBoard> {
+  if (guest) return { rows: JSON.parse(localStorage.getItem(guestKey) ?? '[]'), shareId: null }
+  await pendingSave
+  return api<SavedBoard>('/api/tiers')
+}
+
+export function TierList({ games, guest, add, signIn }: Props) {
   const [saved, setSaved] = useState<TierRow[]>()
   const [saving, setSaving] = useState(false)
+  const [shareId, setShareId] = useState<string | null>(null)
+  const [sharing, setSharing] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [editing, setEditing] = useState<number>()
@@ -36,8 +48,10 @@ export function TierList({ games, guest, add }: Props) {
     let active = true
     setSaved(undefined)
     setError('')
-    loadRows(guest).then(rows => {
-      if (active) setSaved(rows.length ? rows : defaultRows())
+    loadBoard(guest).then(({ rows, shareId }) => {
+      if (!active) return
+      setSaved(rows.length ? rows : defaultRows())
+      setShareId(shareId)
     }).catch(() => {
       if (active) setError('Could not load your rankings.')
     })
@@ -150,6 +164,9 @@ export function TierList({ games, guest, add }: Props) {
             : saving ? 'Saving…' : ranked.size + ' of ' + games.length + ' ranked'}
         </span>
         <button className="tier-action" onClick={() => setReset(true)}><RotateCcw size={14}/>Reset</button>
+        <button className="btn" aria-haspopup="dialog" onClick={() => setSharing(true)}>
+          <Share2 size={14}/>{shareId ? 'Shared' : 'Share'}
+        </button>
       </div>
       <div className="tier-layout">
         <div>
@@ -200,6 +217,9 @@ export function TierList({ games, guest, add }: Props) {
         </div>
       </div>
 
+      {sharing && <ShareDialog shareId={shareId} setShareId={setShareId} close={() => setSharing(false)}
+        signIn={guest ? signIn : undefined} ranked={ranked.size} saving={saving} failed={!!error}/>}
+
       {selected && <ChooseRank game={selected} rows={rows} move={move} close={() => setSelected(undefined)}/>}
 
       {editing !== undefined && <Modal close={() => setEditing(undefined)}>
@@ -228,6 +248,7 @@ export function TierList({ games, guest, add }: Props) {
         <div className="stack">
           <h2 id="dialog-title">Reset tier list?</h2>
           <p>Restore the six default tiers and move all games to Unranked. Your library will stay the same.</p>
+          {shareId && <p className="muted">Your public link will stay active.</p>}
           <button className="btn danger" onClick={() => {save(defaultRows()); setReset(false)}}>Reset tier list</button>
           <button className="link" onClick={() => setReset(false)}>Cancel</button>
         </div>
@@ -273,5 +294,151 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
         </>}
       </div>
     </Modal>
+  )
+}
+
+function LocalLinkHint() {
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return null
+  return <p className="muted">This link only works on this device while the local server is running.</p>
+}
+
+function tierLink(id: string) {
+  return location.origin + '/tier/' + encodeURIComponent(id)
+}
+
+function CopyLink({ url, showUrl = false }: { url: string; showUrl?: boolean }) {
+  const [status, setStatus] = useState<'copied' | 'manual'>()
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setStatus('copied')
+    } catch {
+      setStatus('manual')
+    }
+  }
+
+  return (
+    <div className="tier-copy">
+      {(showUrl || status === 'manual') && <input aria-label="Tier list link" readOnly value={url}
+        onFocus={event => event.target.select()} onClick={event => event.currentTarget.select()}/>}
+      <button className="btn" onClick={copy} aria-live="polite">
+        {status === 'copied' ? <><Check size={15}/>Copied</> : <><Copy size={15}/>Copy link</>}
+      </button>
+      {status === 'manual' && <p role="status" className="muted">Select the link and copy it manually.</p>}
+    </div>
+  )
+}
+
+type ShareProps = {
+  shareId: string | null
+  setShareId: (id: string | null) => void
+  close: () => void
+  signIn?: () => void
+  ranked: number
+  saving: boolean
+  failed: boolean
+}
+
+function ShareDialog({ shareId, setShareId, close, signIn, ranked, saving, failed }: ShareProps) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const url = shareId && tierLink(shareId)
+
+  async function toggleSharing() {
+    setError('')
+    setBusy(true)
+    try {
+      await pendingSave
+      if (shareId) {
+        await api('/api/tiers/share', 'DELETE')
+        setShareId(null)
+        close()
+      } else {
+        const result = await api<{ shareId: string }>('/api/tiers/share', 'POST')
+        setShareId(result.shareId)
+      }
+    } catch {
+      setError('Could not change sharing. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal close={() => { if (!busy) close() }}>
+      <div className="stack">
+        <h2 id="dialog-title">Share tier list</h2>
+        {signIn ? <>
+          <p>Sign in to publish a tier list. Guest rankings stay on this device.</p>
+          <button className="btn primary" onClick={() => {close(); signIn()}}>Sign in</button>
+        </> : <>
+          <p>Anyone with the link can see your display name, tier names, ranked games and platforms. The link shows future changes too.</p>
+          <LocalLinkHint/>
+          {url ? <>
+            <CopyLink url={url} showUrl/>
+            <div className="row tier-share-actions">
+              <a className="link" href={url} target="_blank" rel="noreferrer">View tier list <ExternalLink size={14}/></a>
+              <button className="btn danger" disabled={busy} onClick={toggleSharing}>Revoke link</button>
+            </div>
+          </> : <>
+            {!ranked && <p className="muted">Rank at least one game before publishing.</p>}
+            {failed && <p className="error">Save your rankings before publishing.</p>}
+            <button className="btn primary" disabled={busy || saving || failed || !ranked} onClick={toggleSharing}>
+              {saving ? 'Saving…' : 'Publish tier list'}
+            </button>
+          </>}
+          {error && <p role="alert" className="error">{error}</p>}
+        </>}
+      </div>
+    </Modal>
+  )
+}
+
+export function PublicTierList({ id }: { id: string }) {
+  const [board, setBoard] = useState<PublicBoard | null>()
+
+  useEffect(() => {
+    let active = true
+    setBoard(undefined)
+    api<PublicBoard>('/api/public/tiers/' + encodeURIComponent(id))
+      .then(data => { if (active) setBoard(data) })
+      .catch(() => { if (active) setBoard(null) })
+    return () => { active = false }
+  }, [id])
+
+  return (
+    <main className="tier-public">
+      <header className="row">
+        <a href="/" className="brand" aria-label="Back to backlog"><img src="/mark.svg" alt=""/>backlog</a>
+        {board && <><CopyLink url={tierLink(id)}/><LocalLinkHint/></>}
+      </header>
+      {board === undefined ? <p role="status" className="muted">Loading tier list…</p> : !board ? (
+        <div className="stack">
+          <h1>Tier list unavailable</h1>
+          <p className="muted">Check the link or ask the owner if they still share this list.</p>
+          <a className="link" href="/">Go to backlog</a>
+        </div>
+      ) : (
+        <section className="tiers">
+          <h1>Tier list</h1>
+          <p className="muted">By {board.author}</p>
+          <div className="tier-board">
+            {board.rows.map((row, index) => (
+              <div className="tier-rank" key={index}>
+                <h2 className="tier-label" data-long={row.label.length > 2}>{row.label}</h2>
+                <div className="tier-slots">
+                  {row.games.map((game, position) => (
+                    <figure key={position} aria-label={game.title + ' · ' + game.platform} title={game.title + ' · ' + game.platform}>
+                      <span className="tier-game"><Cover game={game}/></span>
+                      <figcaption>{game.title}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </main>
   )
 }

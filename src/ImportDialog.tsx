@@ -4,8 +4,10 @@ import type { Game } from '../shared'
 import { api } from './api'
 import { PlatformIcon } from './ui'
 
-type Source = 'Steam' | 'PSN'
-type Result = { games: Game[], added: number, updated: number }
+export const sources = ['Steam', 'PSN'] as const
+type Source = typeof sources[number]
+export type ImportSettings = Record<Source, boolean> & { profiles: Partial<Record<Source, string>> }
+type Result = { games: Game[], added: number, updated: number, skipped: number }
 
 type Props = {
   guest: boolean
@@ -15,16 +17,17 @@ type Props = {
 
 export function ImportDialog({guest, signIn, finish}: Props) {
   const [platform, setPlatform] = useState<Source>('Steam')
-  const [enabled, setEnabled] = useState<Record<Source, boolean>>()
+  const [settings, setSettings] = useState<ImportSettings>()
   const [mode, setMode] = useState<'profile' | 'file'>('profile')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const steam = platform === 'Steam'
-  const online = enabled?.[platform]
+  const online = settings?.[platform]
+  const linked = settings?.profiles?.[platform]
   const fileMode = !online || mode === 'file'
 
   useEffect(() => {
-    if (!guest) api<Record<Source, boolean>>('/api/import').then(setEnabled).catch(err => setError(err.message))
+    if (!guest) api<ImportSettings>('/api/import').then(setSettings).catch(err => setError(err.message))
   }, [guest])
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -60,33 +63,40 @@ export function ImportDialog({guest, signIn, finish}: Props) {
       ) : (
         <>
           <div className="pair">
-            {(['Steam', 'PSN'] as const).map(source => (
+            {sources.map(source => (
               <button key={source} type="button" className="btn" aria-pressed={platform === source} disabled={busy}
                 onClick={() => { setPlatform(source); setError(''); setMode('profile') }}>
                 <span className="service" aria-hidden="true"><PlatformIcon platform={source}/></span> {source === 'PSN' ? 'PlayStation' : source}
               </button>
             ))}
           </div>
-          {enabled && <>
+          {settings && <>
             {online ? <div className="row">
-              <button className="link" type="button" disabled={busy} onClick={() => setMode(fileMode ? 'profile' : 'file')}>
+              <button className="link" type="button" disabled={busy}
+                onClick={() => { setMode(fileMode ? 'profile' : 'file'); setError('') }}>
                 {fileMode ? 'Use a public profile' : 'Use a JSON file instead'}
               </button>
             </div> : <p className="muted">Online sync needs {steam ? 'a Steam API key' : 'a PSN service account'} on this server. You can import a JSON file now.</p>}
             {fileMode ? (
-              <label key={platform} className="field">JSON file
+              <label key={platform + '-file'} className="field">JSON file
                 <input type="file" name="file" required accept=".json,application/json" disabled={busy}/>
                 <span className="muted">{steam ? 'Use a GetOwnedGames response with game names included.' :
                   'Use PSN trophyTitles or titles. Combine both in one file to match playtime to trophies.'}</span>
+                <span className="muted">File imports leave linked profiles unchanged.</span>
               </label>
             ) : (
               <label key={platform} className="field">{steam ? 'Steam profile URL or SteamID64' : 'PSN online ID'}
-                <input name="profile" required maxLength={500} disabled={busy} />
+                <input name="profile" required maxLength={500} disabled={busy} defaultValue={linked} />
+                <span className="muted">{linked
+                  ? 'Sync this linked profile or enter another one to replace it after import.'
+                  : 'A successful import links this public profile for future syncs.'}</span>
                 <span className="muted">{steam ? 'Set Game details to Public. Each sync checks achievements for up to 30 games.' :
                   'We check public play history and trophies through an unofficial PSN integration.'}</span>
               </label>
             )}
-            <button type="submit" className="btn primary" disabled={busy}><CloudDownload size={17}/>{busy ? 'Importing…' : 'Import games'}</button>
+            <button type="submit" className="btn primary" disabled={busy}>
+              <CloudDownload size={17}/>{busy ? 'Importing…' : fileMode ? 'Import games' : linked ? 'Sync games' : 'Import and link'}
+            </button>
           </>}
         </>
       )}

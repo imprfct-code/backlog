@@ -1,9 +1,12 @@
-import { useState, type SubmitEvent } from 'react'
+import { useEffect, useState, type SubmitEvent } from 'react'
 import type { User } from '../shared'
 import { api } from './api'
+import { sources, type ImportSettings } from './ImportDialog'
+import { PlatformIcon } from './ui'
 
 type AccountProps = {
   user: User | null
+  openImport: () => void
   onClose: () => void
   onChange: (user: User | null) => void
 }
@@ -18,16 +21,41 @@ const titles = {
 
 type Mode = keyof typeof titles
 
-export function AccountDialog({ user, onClose, onChange }: AccountProps) {
+export function AccountDialog({ user, openImport, onClose, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
   const [email, setEmail] = useState(user?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [profiles, setProfiles] = useState<ImportSettings['profiles']>()
+  const [pending, setPending] = useState<typeof sources[number]>()
   const profile = mode === 'profile'
   const deleting = mode === 'delete'
   const changingEmail = profile && email.trim().toLowerCase() !== user?.email
 
+  useEffect(() => {
+    if (!user) return
+    api<ImportSettings>('/api/import')
+      .then(data => setProfiles(data.profiles))
+      .catch(err => setError(err.message))
+  }, [user])
+
+  async function disconnect() {
+    if (!pending) return
+    setBusy(true)
+    setError('')
+    try {
+      await api('/api/import/' + pending, 'DELETE')
+      setProfiles({ ...profiles, [pending]: undefined })
+      setPending(undefined)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not disconnect this profile.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function show(next: Mode) {
+    setPending(undefined)
     setError('')
     if (user) setEmail(user.email)
     setMode(next)
@@ -98,6 +126,31 @@ export function AccountDialog({ user, onClose, onChange }: AccountProps) {
         </button>
       ) : profile ? (
         <>
+          <div className="row">
+            <strong>Linked profiles</strong>
+            <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or sync</button>
+          </div>
+          {profiles && !sources.some(source => profiles[source]) && <p className="muted">No profiles linked yet.</p>}
+          {sources.map(source => profiles?.[source] && (
+            <div className="field" key={source}>
+              <div className="row">
+                <PlatformIcon platform={source}/>
+                {source === 'PSN' ? 'PlayStation' : source}
+                <button type="button" className="link push" disabled={busy} aria-expanded={pending === source}
+                  aria-label={pending === source ? 'Cancel' : 'Disconnect ' + source}
+                  onClick={() => setPending(pending === source ? undefined : source)}>
+                  {pending === source ? 'Cancel' : 'Disconnect'}
+                </button>
+              </div>
+              <p className="muted">{profiles[source]}</p>
+              {pending === source && <>
+                <p>Disconnect this profile? Your games and progress will stay in your library.</p>
+                <button type="button" className="btn danger" disabled={busy} onClick={disconnect}>
+                  Disconnect {source}
+                </button>
+              </>}
+            </div>
+          ))}
           <button type="button" className="btn" disabled={busy} onClick={() => request('/api/logout', 'POST')}>
             Sign out
           </button>

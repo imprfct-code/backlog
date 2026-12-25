@@ -1,0 +1,139 @@
+.collection-top { display: flex; gap: 23px; margin: 21px 0; }
+.collection-top h2 { font: 32px/1.1 Pixel; letter-spacing: -.05em; }
+.collection-top h2 span { font: 15px Geist; color: var(--muted); vertical-align: middle; letter-spacing: 0; }
+.collection-top .page-actions { order: 3; margin-left: auto; }
+.view-mode { gap: 5px; }
+.view-mode button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 470;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+.view-mode button[aria-pressed=true] { color: var(--rose); background: #30202b; }
+.view-mode button:hover, .scopes button:hover { color: white; }
+.collection .toolbar { gap: 15px; margin-bottom: 21px; }
+.scopes { gap: clamp(12px, 1.6vw, 26px); overflow-x: auto; scrollbar-width: none; }
+.scopes button {
+  color: #b3aebb;
+  font-size: 13px;
+  padding: 6px 0;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.scopes small { margin-left: 5px; color: #867c8e; font-size: 11px; }
+.scopes button[aria-pressed=true] { color: #ffc693; }
+.scopes button[aria-pressed=true] small { color: inherit; }
+.collection .search { width: 19%; margin-left: auto; }
+.collection .tools { margin: 0; }
+.collection .tools > button { padding: 7px; }
+.gallery .game-title { font-size: 19px; color: #fff; }
+.gallery .game-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+@container (max-width: 1060px) {
+  .scopes small { display: none; }
+  .view-mode button { padding-inline: 7px; }
+  .collection-top { gap: 15px; }
+}
+@container (max-width: 900px) {
+  .collection-top { flex-wrap: wrap; }
+  .collection-top .page-actions { order: 2; }
+  .view-mode { order: 3; }
+  .collection .toolbar { flex-wrap: wrap; gap: 8px; }
+  .collection .search { flex: 1; }
+  .scopes { width: 100%; gap: 18px; }
+}
+.games.journal { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 5%; }
+.journal .game {
+  --thumb: 86px;
+  grid-template-columns: calc(var(--thumb) + 18px) minmax(0,1fr) auto 32px 26px;
+  grid-template-rows: 48px minmax(42px, 1fr) 28px;
+  align-items: center;
+  padding-block: 18px;
+  gap: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.journal .game[data-selected=true], .as-list .game[data-selected=true] { background: #221a1e; }
+.journal .game-open { display: flex; align-items: start; grid-area: 1 / 1 / -1 / -1; gap: 18px; padding-right: 64px; }
+.journal .poster {
+  width: var(--thumb);
+  flex: none;
+  border-radius: 4px;
+  box-shadow: -2px 1px #5a4b60, -4px 2px #211d28, -4px 5px 12px #0006;
+  transition: transform .2s;
+}
+.journal .game-open:hover .poster { transform: rotate(-4deg) translateY(-2px); }
+.journal .title-line { display: grid; min-width: 0; margin: 2px 0 0; gap: 4px; }
+.journal .game-title { font-size: 18px; font-weight: 600; }
+.journal .platform { display: none; }
+.game-extra, .log-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+.game-extra > span, .log-detail > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
+.game-rating { color: var(--rose); letter-spacing: 1px; }
+.log-detail { grid-area: 2 / 2 / 3 / -1; flex-direction: column; align-items: start; pointer-events: none; gap: 3px; }
+.log-detail > span:first-child { font-size: 13px; color: #c9bdcb; }
+.log-progress { display: flex; align-items: center; gap: 9px; font-size: 11px; }
+.log-progress progress { width: 96px; height: 5px; border: none; }
+.log-progress progress::-webkit-progress-bar { background: #312936; border-radius: 3px; }
+.log-progress progress::-webkit-progress-value { background: var(--rose); border-radius: 3px; }
+.journal .time { grid-area: 3/3/4/-1; justify-self: end; padding-right: 5px; pointer-events: none; }
+.journal .quick-status { grid-area: 3/2; min-height: 26px; font-size: 13px; }
+.journal :is(.favorite, .remove-game) { position: static; background: transparent; color: #9b92a1; opacity: 1; align-self: start; }
+.journal .favorite { grid-area: 1/4; }
+.journal .remove-game { grid-area: 1/5; }
+.journal .favorite[aria-pressed=true], .journal :is(.favorite, .remove-game):hover { color: var(--rose); }
+.journal .checkmark { top: 22px; }
+.journal .placeholder, .gallery .placeholder, .playing-track .placeholder { font-size: 0; padding: 0; gap: 0; }
+
+.games.gallery { grid-template-columns: repeat(auto-fill, minmax(min(300px,100%),1fr)); gap: 16px; }
+.gallery .game { isolation: isolate; aspect-ratio: 1.66; padding: 16px 18px; align-content: end; }
+.gallery .game-open, .gallery .poster { position: absolute; inset: 0; height: 100%; border-radius: 10px; grid-column: auto; }
+.gallery .poster { aspect-ratio: auto; z-index: -2; }
+.gallery .game-open::after { background: linear-gradient(0deg, #05050afa, #05050a80 42%, #05050a00 88%); }
+.gallery .title-line { position: absolute; inset: auto 18px 43px; }
+.gallery .quick-status { color: #e0dfe5; }
+.gallery .quick-status > svg, .gallery .platform, .gallery .time { color: #cccbd1; }
+.gallery .time { grid-column: 2; pointer-events: none; z-index: 1; }
+.gallery .game:not(:hover,:focus-within) .remove-game { pointer-events: none; }
+
+@container (max-width: 800px) {
+  .games.journal { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 580px) {
+  .view-mode { width: 100%; }
+  .collection-top { margin: 10px 0; gap: 10px; }
+  .collection-top h2 { font-size: 25px; }
+  .collection-top .page-actions { gap: 6px; }
+  .collection-top .btn, .collection-top .tool { font-size: 12px; padding-inline: 8px; gap: 4px; }
+  .collection .toolbar { margin: 10px 0; }
+  .view-mode { justify-content: space-between; gap: 5px; }
+  .view-mode button { flex-direction: column; gap: 4px; padding-inline: 3px; font-size: 12px; }
+  .journal .game { --thumb: 65px; padding-block: 12px; grid-template-rows: 38px 34px 24px; gap: 3px 0; }
+  .journal .game-open { padding-right: 27px; gap: 14px; }
+  .journal .title-line { margin-top: 0; gap: 1px; }
+  .journal .game-title { font-size: 15px; }
+  .journal .quick-status { font-size: 12px; }
+  .journal .favorite { grid-area: 1/5; }
+  .journal .remove-game { display: none; }
+  .journal .checkmark { right: 4px; }
+  .log-detail > span:first-child { font-size: 12px; }
+  .log-detail > span:nth-child(2):not(.log-progress) { display: none; }
+  .game-extra { font-size: 11px; }
+  .gallery .favorite { opacity: 1; }
+}

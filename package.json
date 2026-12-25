@@ -10,10 +10,11 @@
     "dev": "node server/index.ts --dev",
     "check": "tsc --noEmit && oxlint --deny-warnings src server *.ts",
     "build": "npm run check && vite build",
-    "start": "node server/index.ts",
-    "desktop": "npm run build && bash desktop/build.sh"
+    "start": "node server/index.ts"
   },
   "dependencies": {
+    "@streamparser/json-node": "^0.0.26",
+    "csv-parse": "^7.0.3",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "geist": "^1.10.0",

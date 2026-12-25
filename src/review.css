@@ -1,0 +1,24 @@
+.game-editor > [hidden] { display: none; }
+.game-editor, .game-editor > .stack { grid-template-columns: minmax(0, 1fr); }
+.game-editor .pair { align-items: end; }
+.game-editor .story-estimate, .review-summary { flex-wrap: wrap; }
+.story-estimate a { gap: 5px; text-decoration: none; }
+.review-summary .row { gap: 6px; }
+.review-summary svg { color: var(--rose); }
+.review-stars { display: flex; margin: -3px 0 -2px -5px; }
+.review-stars label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.review-stars input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.review-stars label:focus-within { background: #422731; }
+.review-stars label:has(:checked, ~ label :checked) svg { fill: var(--rose); color: var(--rose); }
+@media (hover: hover) {
+  .review-stars:has(label:hover) label svg { fill: none; color: var(--muted); }
+  .review-stars label:is(:hover, :has(~ label:hover)) svg { fill: var(--rose); color: var(--rose); }
+}

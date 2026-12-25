@@ -1,7 +1,11 @@
-import type { CatalogGame } from './shared.ts'
+import type { CatalogGame, GameInput } from './shared.ts'
 
 function game(appId: number, title: string, hours: number, genre: string): CatalogGame {
   return { appId, title, hours, genre, cover: `/covers/${appId}.webp` }
+}
+
+export function catalogId(game: Pick<GameInput, 'cover' | 'title'>) {
+  return catalog.find(entry => entry.cover === game.cover || entry.title === game.title)?.appId
 }
 
 export const catalog: CatalogGame[] = [

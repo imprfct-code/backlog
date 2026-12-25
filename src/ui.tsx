@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Gamepad2, Monitor, X } from 'lucide-react'
 import { automaticStatus, statuses, type Game, type GameInput, type Platform, type Status } from '../shared'
 
-export function Modal({children, close}: {children: ReactNode, close: () => void}) {
+export function Modal({children, close, labelledBy = 'dialog-title'}: {children: ReactNode, close: () => void, labelledBy?: string}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current!
@@ -10,8 +10,8 @@ export function Modal({children, close}: {children: ReactNode, close: () => void
     return () => element.close()
   }, [])
   return (
-    <dialog ref={dialog} aria-labelledby="dialog-title"
-      onCancel={close} onClick={event => { if (event.target === dialog.current) close() }}>
+    <dialog ref={dialog} aria-labelledby={labelledBy}
+      onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === dialog.current) close() }}>
       <div className="dialog-body">
         <button type="button" className="icon-btn close" onClick={close} aria-label="Close"><X size={19} /></button>
         {children}

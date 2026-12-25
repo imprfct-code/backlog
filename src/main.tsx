@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  ChartNoAxesColumn, ChevronUp, Clock3, CloudDownload, Dices, Heart, Layers,
-  LibraryBig, Menu, PanelLeft, Plus, X,
-} from 'lucide-react'
-import { resolveStatus, statuses, type Game, type GameInput, type Status, type User } from '../shared'
+import { X } from 'lucide-react'
+import { TopBar, type Page } from './TopBar'
+import { NowPlaying, Landscape } from './NowPlaying'
+import { resolveStatus, type Game, type GameInput, type GameTimes, type Status, type User } from '../shared'
 import { api } from './api'
-import { guestGames, guestKey } from './games'
-import { Modal, GameStatus } from './ui'
-import { TierList } from './TierList'
+import { catalog, catalogId } from '../catalog'
+import { guestGames, guestKey, newGame } from './games'
+import { Modal } from './ui'
+import { clearGuestRankings, PublicTierList, TierList } from './TierList'
+import { Feed } from './Feed'
 import { Library, Stats } from './Library'
 import { GameDialog } from './GameDialog'
 import { Picker } from './Picker'
@@ -17,27 +18,71 @@ import { ImportDialog } from './ImportDialog'
 import 'geist/css/sans.css'
 import './style.css'
 
-const pages = { Library: LibraryBig, Favorites: Heart, 'Tier list': Layers, Statistics: ChartNoAxesColumn }
-type Page = keyof typeof pages | Status
-type Dialog = 'account' | 'import' | 'random' | 'time' | 'add' | 'samples' | Game
+type Dialog = 'account' | 'import' | 'random' | 'time' | 'add' | 'samples' | Game | { entry: GameInput }
 type Session = {user: User | null}
+
+function useTimes(games: Game[]) {
+  const [times, setTimes] = useState<Record<string, GameTimes> | null>()
+  const [attempt, setAttempt] = useState(0)
+  const titles = [...new Set([...games, ...catalog].map(game => game.title))].slice(0, 20_000)
+  const steamIds = Object.fromEntries(games.filter(g => g.platform === 'Steam' && g.externalId)
+    .map(g => [g.title, g.externalId]))
+  const payload = JSON.stringify({titles, steamIds})
+  useEffect(() => {
+    let active = true
+    setTimes(undefined)
+    api<{times: Record<string, GameTimes>}>('/api/times', 'POST', JSON.parse(payload))
+      .then(result => { if (active) setTimes(result.times) })
+      .catch(() => { if (active) setTimes(null) })
+    return () => { active = false }
+  }, [payload, attempt])
+  return {times, retryTimes: () => setAttempt(value => value + 1)}
+}
+
+function ConfirmRemoval({games, close, confirm}: {games: Game[], close: () => void, confirm: () => Promise<void>}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const single = games.length === 1
+  return <Modal close={() => { if (!busy) close() }} labelledBy="remove-title">
+    <div className="stack">
+      <h2 id="remove-title">Remove {single ? 'game' : games.length + ' games'}?</h2>
+      <p>{single ? games[0].title + ' · ' + games[0].platform :
+        games.slice(0, 4).map(game => game.title).join(', ') + (games.length > 4 ? ' and ' + (games.length - 4) + ' more' : '')}</p>
+      <p className="muted">This permanently removes {single ? 'this game' : 'these games'} from your library and tier list, including progress, notes and reviews.
+        {games.some(game => game.externalId) && ' Future imports will skip removed games. Your platform account stays unchanged.'}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row">
+        <button className="btn" disabled={busy} onClick={close}>Cancel</button>
+        <button className="btn danger push" disabled={busy} onClick={async () => {
+          setBusy(true)
+          try { await confirm() }
+          catch (err) { setError((err as Error).message); setBusy(false) }
+        }}>{single ? 'Remove game' : 'Remove games'}</button>
+      </div>
+    </div>
+  </Modal>
+}
 
 function App() {
   const [session, setSession] = useState<Session>()
   const [games, setGames] = useState<Game[]>([])
+  const [hidden, setHidden] = useState<number[]>([])
   const [failure, setFailure] = useState(false)
   const [page, setPage] = useState<Page>('Library')
   const [dialog, setDialog] = useState<Dialog>()
+  const [removing, setRemoving] = useState<Game[]>()
   const [notice, setNotice] = useState('')
-  const [drawer, setDrawer] = useState(false)
-  const [collapsed, setCollapsed] = useState(localStorage.getItem('backlog.collapse') === 'true')
   const [revision, setRevision] = useState(0)
   const user = session?.user
+  const {times, retryTimes} = useTimes(games)
 
   async function openLibrary(next: Session) {
     setSession(undefined)
-    const library = next.user ? (await api<{games: Game[]}>('/api/games')).games : guestGames()
-    setGames(library)
+    const library = next.user ? await api<{games: Game[], hidden: number[]}>('/api/games')
+      : {games: guestGames(), hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]')}
+    setGames(library.games)
+    setHidden(library.hidden)
+    setPage(next.user ? 'Library' : 'Discover')
     setSession(next)
   }
 
@@ -51,23 +96,7 @@ function App() {
     return () => clearTimeout(timer)
   }, [notice])
 
-  useEffect(() => {
-    if (!drawer) return
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setDrawer(false)
-    }
-    const desktop = matchMedia('(min-width: 911px)')
-    const dismiss = () => setDrawer(false)
-    window.addEventListener('keydown', closeOnEscape)
-    desktop.addEventListener('change', dismiss)
-    return () => {
-      window.removeEventListener('keydown', closeOnEscape)
-      desktop.removeEventListener('change', dismiss)
-    }
-  }, [drawer])
-
   function navigate(next: Page) {
-    setDrawer(false)
     setPage(next)
     window.scrollTo(0, 0)
   }
@@ -100,12 +129,15 @@ function App() {
         return status === 'auto' ? resolveStatus({...game, statusMode: 'auto'}) : {...game, statusMode: 'manual', status}
       }))
     }
-    setNotice(ids.length === 1 ? 'Status updated' : 'Updated ' + ids.length + ' games')
+    setNotice(ids.length > 1 ? 'Updated ' + ids.length + ' games' :
+      status === 'auto' ? 'Automatic status restored' : games.find(game => game.id === ids[0])?.title + ' · ' + status)
   }
 
   async function save(data: GameInput, existing?: Game) {
-    if (existing) await update(existing, data)
-    else {
+    if (existing) {
+      await update(existing, data)
+      if (page === 'Discover') setRevision(value => value + 1)
+    } else {
       const game = user ? (await api<{game: Game}>('/api/games', 'POST', data)).game
         : resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
       replace([game, ...games])
@@ -114,11 +146,24 @@ function App() {
     setNotice(existing ? 'Changes saved' : data.title + ' added')
     setDialog(undefined)
   }
-  async function remove(game: Game) {
-    if (user) await api('/api/games/' + game.id, 'DELETE')
-    replace(games.filter(item => item.id !== game.id))
+  async function remove(selected: Game[]) {
+    const ids = new Set(selected.map(game => game.id))
+    if (user) {
+      if (ids.size === 1) await api('/api/games/' + selected[0].id, 'DELETE')
+      else await api('/api/games/delete', 'POST', {ids: [...ids]})
+    } else clearGuestRankings(ids)
+    const excluded = new Set(hidden)
+    for (const game of selected) {
+      const id = catalogId(game)
+      if (id) excluded.add(id)
+    }
+    setHidden([...excluded])
+    if (!user) localStorage.setItem('backlog.guest.hidden', JSON.stringify([...excluded]))
+    replace(games.filter(game => !ids.has(game.id)))
+    setRemoving(undefined)
+    if (page === 'Discover') setRevision(value => value + 1)
     setDialog(undefined)
-    setNotice('Game removed')
+    setNotice(ids.size === 1 ? 'Game removed' : ids.size + ' games removed')
   }
 
   if (failure) return (
@@ -129,86 +174,51 @@ function App() {
   if (!session) return <div className="loading"><img src="/mark.svg" width={44} alt="Loading Backlog"/></div>
 
   const close = () => setDialog(undefined)
-  const open = (next: Dialog) => { setDrawer(false); setDialog(next) }
-  const library = games.filter(game => page === 'Library' || (page === 'Favorites' ? game.favorite : page === game.status))
-  const toggleSidebar = () => {
-    setCollapsed(!collapsed)
-    localStorage.setItem('backlog.collapse', String(!collapsed))
-  }
+  const open = (next: Dialog) => setDialog(next)
   const add = () => setDialog('add')
   const hasSamples = !user && games.some(game => game.id.startsWith('sample-'))
 
   return (
     <>
-      <div className={'workspace' + (collapsed ? ' collapsed' : '') + (drawer ? ' drawer' : '')}>
-        {drawer && <button className="backdrop" aria-label="Close menu" onClick={() => setDrawer(false)}/>}
-        <aside className="sidebar">
-          <div className="sidebar-top">
-            <button className="brand" onClick={() => navigate('Library')}><img src="/mark.svg" width={26} alt=""/>backlog</button>
-            <button className="icon-btn desktop-only" aria-label="Collapse sidebar" onClick={toggleSidebar}><PanelLeft size={17}/></button>
-            <button className="icon-btn mobile-only" aria-label="Close navigation" onClick={() => setDrawer(false)}><X size={17}/></button>
-          </div>
-          <nav>
-            {Object.entries(pages).map(([name, Icon]) => (
-              <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => navigate(name as Page)}>
-                <Icon size={17}/>{name}
-                {name === 'Library' && <span className="nav-count">{games.length}</span>}
-                {name === 'Favorites' && <span className="nav-count">{games.filter(game => game.favorite).length}</span>}
-              </button>
-            ))}
-            <h3>By status</h3>
-            {statuses.map(status =>
-              <button key={status} aria-current={page === status ? 'page' : undefined} onClick={() => navigate(status)}>
-                <GameStatus status={status}/><span className="nav-count">{games.filter(g => g.status === status).length}</span>
-              </button>
-            )}
-            <h3>Play next</h3>
-            <button onClick={() => open('random')}><Dices size={17}/>Random pick</button>
-            <button onClick={() => open('time')}><Clock3 size={17}/>Pick by time</button>
-          </nav>
-          <div className="account-area">
-            {hasSamples && <button className="clear-samples" onClick={() => open('samples')}>Clear sample games</button>}
-            <button className="account" aria-label={user ? 'My account' : 'Sign in'} onClick={() => open('account')}>
-              {user ? <span className="avatar">{user.name[0].toUpperCase()}</span> : <img alt="" src="/guest.svg" width={30} height={30}/>}
-              <span className="name">{user ? user.name : 'Guest'}<small>{user ? 'Account settings' : 'Sign in or register'}</small></span>
-              <ChevronUp size={15}/>
-            </button>
-          </div>
-        </aside>
-        <main inert={drawer}>
-          <div className="page-top">
-            <button className="icon-btn mobile-only" aria-label="Open menu" onClick={() => setDrawer(true)}><Menu size={20}/></button>
-            {collapsed && <button className="icon-btn desktop-only" aria-label="Expand sidebar" onClick={toggleSidebar}><PanelLeft size={18}/></button>}
-            <h1>{page}</h1>
-            {page !== 'Tier list' && page !== 'Statistics' && <span className="count">{library.length}</span>}
-            <div className="page-actions">
-              <button className="btn" aria-label="Import" onClick={() => open('import')}><CloudDownload size={16}/><span>Import</span></button>
-              <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={16}/><span>Add game</span></button>
-            </div>
-          </div>
-          {page === 'Tier list' ? <TierList guest={!user} games={games} add={add}/> :
-            page === 'Statistics' ? <Stats games={games}/> :
-              <Library key={page + revision} games={library} page={page} add={add} edit={setDialog}
-                setStatuses={setStatuses} goToLibrary={() => navigate('Library')}
-                toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />}
-        </main>
+      <div className="sky" data-scene={page === 'Library' || page === 'Discover'}>
+        <Landscape/>
+        <TopBar user={user} page={page} open={open} navigate={navigate}/>
+        {(page === 'Library' || page === 'Discover') && <NowPlaying key={page} games={games}
+          discover={page === 'Discover'} times={times ?? {}} featured={catalog.filter(entry => !hidden.includes(entry.appId))}
+          open={entry => open('id' in entry ? entry : games.find(g => catalogId(g) === entry.appId) ?? {entry: newGame(entry)})}
+          start={game => setStatuses([game.id], 'Playing')} add={add}
+          demo={!user && page === 'Discover' ? () => navigate('Library') : undefined}/>}
       </div>
+      <main>
+        {(page === 'Tier list' || page === 'Statistics') && <h1 className="section-title">{page}</h1>}
+        {page === 'Discover' ? <Feed key={revision} guest={!user} games={games} hidden={hidden} times={times ?? {}}
+          openLibrary={() => navigate('Library')} edit={open} add={entry => open({entry: newGame(entry)})}/> :
+          page === 'Tier list' ? <TierList guest={!user} games={games} add={add} signIn={() => open('account')}/> :
+          page === 'Statistics' ? <Stats games={games}/> :
+            <Library key={page + revision} games={games} add={add} edit={setDialog} importGames={() => open('import')}
+              remove={setRemoving} times={times ?? {}} setStatuses={setStatuses}
+              toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />}
+        {hasSamples && page === 'Library' && <button className="clear-samples" onClick={() => open('samples')}>Clear sample games</button>}
+      </main>
       {dialog && (
-        <Modal close={close} key={typeof dialog === 'string' ? dialog : dialog.id}>
-          {dialog === 'account' && <AccountDialog user={user ?? null} onClose={close} onChange={next => {
+        <Modal close={close} key={typeof dialog === 'string' ? dialog : 'id' in dialog ? dialog.id : 'new'}>
+          {dialog === 'account' && <AccountDialog user={user ?? null} onClose={close} openImport={() => open('import')} onChange={next => {
             openLibrary({user: next}).catch(() => setFailure(true))
             if (!next) setNotice('Signed out')
             else setNotice(user ? 'Account updated' : 'Signed in as ' + next.name)
-            showLibrary()
+            close()
           }}/>}
           {dialog === 'import' && <ImportDialog guest={!user} signIn={() => setDialog('account')} finish={result => {
             setGames(result.games)
             showLibrary()
-            setNotice(result.added + ' added, ' + result.updated + ' updated')
+            setNotice(result.added + ' added, ' + result.updated + ' updated' + (result.skipped ? ', ' + result.skipped + ' skipped' : ''))
           }}/>}
           {(dialog === 'add' || typeof dialog === 'object') &&
-            <GameDialog game={dialog === 'add' ? undefined : dialog} save={save} remove={remove}/>}
-          {(dialog === 'time' || dialog === 'random') && <Picker games={games} timed={dialog === 'time'} edit={setDialog}
+            <GameDialog game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
+              initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}
+              times={typeof dialog === 'object' && 'id' in dialog ? times?.[dialog.title] : undefined}
+              guest={!user} hidden={hidden} save={save} remove={setRemoving}/>}
+          {(dialog === 'time' || dialog === 'random') && <Picker games={games} times={times} retryTimes={retryTimes} timed={dialog === 'time'} edit={setDialog}
             add={add} start={async game => {
               if (game.status !== 'Playing') await update(game, {status: 'Playing', statusMode: 'manual'})
               setNotice('Now playing ' + game.title)
@@ -218,15 +228,18 @@ function App() {
             <h2 id="dialog-title">Remove sample games?</h2>
             <p>Your own games will stay. This also removes changes to the samples.</p>
             <button className="btn danger" onClick={() => {
+              clearGuestRankings(new Set(games.filter(game => game.id.startsWith('sample-')).map(game => game.id)))
               replace(games.filter(game => !game.id.startsWith('sample-')))
               showLibrary()
             }}>Remove samples</button>
           </div>}
         </Modal>
       )}
+      {removing && <ConfirmRemoval games={removing} close={() => setRemoving(undefined)} confirm={() => remove(removing)}/>}
       {notice && <div role="status" className="toast">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}><X size={15}/></button></div>}
     </>
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const publicId = /^\/tier\/([^/]+)\/?$/.exec(location.pathname)?.[1]
+createRoot(document.getElementById('root')!).render(publicId ? <PublicTierList id={publicId}/> : <App/>)

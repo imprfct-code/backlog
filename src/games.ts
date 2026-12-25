@@ -45,9 +45,3 @@ export function duration(minutes: number) {
   const hours = Math.floor(minutes / 60)
   return minutes % 60 ? hours + 'h ' + minutes % 60 + 'm' : hours + 'h'
 }
-
-export function timeLeft(game: Game) {
-  if (!game.hours) return null
-  const minutes = Math.round(game.hours * 60) - game.minutes
-  return minutes > 0 ? minutes : null
-}

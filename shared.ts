@@ -9,6 +9,13 @@ export type Platform = typeof platforms[number]
 export const statuses = ['Backlog', 'Playing', 'Paused', 'Completed', '100%', 'Dropped'] as const
 export type Status = typeof statuses[number]
 
+export type GameTimes = {
+  id: number
+  main: number | null
+  extra: number | null
+  complete: number | null
+}
+
 export type CatalogGame = {
   appId: number
   title: string
@@ -32,6 +39,23 @@ export type ImportedGame = Progress & {
   minutes: number
 }
 
+export type Review = {
+  text: string
+  rating: number
+  isPublic: boolean
+  updatedAt?: number
+}
+
+export type FeedReview = {
+  title: string
+  cover: string
+  platform: Platform
+  author: string
+  text: string
+  rating: number
+  updatedAt: number
+}
+
 export type GameInput = {
   title: string
   cover: string
@@ -42,6 +66,7 @@ export type GameInput = {
   hours: number | null
   genre: string
   notes: string
+  review?: Review | null
   favorite: boolean
 }
 
@@ -54,6 +79,10 @@ export type Game = GameInput & Progress & {
 export type TierRow = {
   label: string
   ids: string[]
+}
+
+export function withoutGames(rows: TierRow[], removed: Set<string>) {
+  return rows.map(row => ({ ...row, ids: row.ids.filter(id => !removed.has(id)) }))
 }
 
 export function automaticStatus(game: Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>): Status {

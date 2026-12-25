@@ -52,7 +52,6 @@
 .tier-label[data-long=true] { font-size: 13px; }
 .tier-label svg { position: absolute; top: 6px; right: 6px; opacity: 0; }
 .tier-label:hover { filter: brightness(1.08); }
-.tier-label:focus-visible { outline-color: #171717; outline-offset: -4px; }
 .tier-label:is(:hover, :focus-visible) svg { opacity: .7; }
 .tier-slots {
   display: flex;
@@ -70,8 +69,7 @@
   cursor: grab;
 }
 .tier-slots .tier-game { height: calc(var(--tier-height) - 2 * var(--tier-padding) - 1px); }
-.tier-game:hover { outline: 1px solid #fff9; }
-.tier-game:focus-visible { outline-offset: 1px; }
+.tier-game:hover { transform: translateY(-2px); filter: brightness(1.12); }
 .tier-game:active { cursor: grabbing; }
 .tier-game[data-before=true]::after {
   content: "";
@@ -135,7 +133,7 @@
   gap: 9px;
 }
 .tier-choices .tier-label { border-radius: 5px; font-size: 16px; min-height: 44px; }
-.tier-choices [aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tier-choices [aria-pressed=true] { transform: translateY(-4px); }
 @container tiers (max-width: 715px) {
   .tier-layout {
     --tier-height: 66px;
@@ -151,4 +149,46 @@
   .tier-top { row-gap: 0; justify-content: space-between; }
   .tier-pool { padding: 10px 12px 12px; }
   .tier-choose .row .btn { padding-inline: 6px; }
+}
+
+.tier-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tier-copy input { flex: 1; font-size: 13px; }
+.tier-copy p { width: 100%; }
+.tier-share-actions { justify-content: space-between; flex-wrap: wrap; }
+.tier-share-actions a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.tier-public {
+  width: min(1100px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 0 0 40px;
+}
+.tier-public header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+.tier-public header > p { width: 100%; }
+.tier-public .brand { text-decoration: none; }
+.tier-public .tiers > p { overflow-wrap: anywhere; margin: 4px 0 20px; }
+.tier-public .tier-label { display: grid; place-items: center; text-align: center; }
+.tier-public .tier-label:hover { filter: none; }
+.tier-public .tier-slots { gap: 12px 8px; padding: 10px; }
+.tier-public figure { width: 68px; margin: 0; }
+.tier-public .tier-game { cursor: default; height: auto; width: 100%; outline: none; }
+.tier-public figcaption {
+  margin-top: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container tiers (max-width: 715px) {
+  .tier-public .tier-board { --tier-height: 58px; }
+  .tier-public figure { width: 56px; }
 }
