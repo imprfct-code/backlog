@@ -51,12 +51,15 @@ jobs:
         run: |
           vercel pull --yes --environment=production
           vercel build --prod
+          grep -Fq '<div id="root">' .vercel/output/static/index.html
 
       - name: Deploy Cloudflare API
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npm run deploy -- --strict
+        run: |
+          npm run deploy -- --strict
+          node_modules/.bin/wrangler deployments list --json | jq -e 'last.versions | any(.percentage == 100)'
 
       - name: Deploy Vercel frontend
         env:
@@ -73,11 +76,17 @@ jobs:
         shell: bash
         run: |
           check_url() {
-            curl --fail --silent --show-error --max-time 15 \
+            local result
+            result=$(curl --silent --show-error --max-time 15 \
               --retry 4 --retry-all-errors --retry-delay 10 \
               --user-agent 'Backlog deployment check (GitHub Actions)' \
-              --write-out '%{stderr}%{url_effective} HTTP %{response_code} %header{cf-mitigated}\n' \
-              "https://backlog.imprfct.dev$1"
+              --output response --write-out '%{response_code}:%header{cf-mitigated}' \
+              "https://backlog.imprfct.dev$1")
+            case "$result" in
+              200:) "${@:2}" response ;;
+              403:challenge) echo "::warning::Cloudflare challenged the runner. Verify $1 in a browser." ;;
+              *) echo "::error::$1 returned HTTP ${result%%:*}"; exit 1 ;;
+            esac
           }
-          check_url / | grep -Fq '<div id="root">'
-          check_url /api/session | jq -e 'has("user") and .user == null'
+          check_url / grep -Fq '<div id="root">'
+          check_url /api/session jq -e 'has("user") and .user == null'
