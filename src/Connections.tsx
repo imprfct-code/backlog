@@ -24,7 +24,9 @@ export function Connection({source, profile, games, busy, setBusy, onDisconnect}
   const [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const warning = useId()
-  const count = games.filter(game => game.platform === source && game.externalId && !game.detached).length
+  const attached = games.filter(game => game.platform === source && game.externalId && !game.detached)
+  const count = attached.length
+  const hidden = attached.filter(game => game.hidden).length
   if (!profile && !count) return null
 
   async function disconnect(removeGames = false) {
@@ -68,7 +70,7 @@ export function Connection({source, profile, games, busy, setBusy, onDisconnect}
       <p className="muted">{profile || imports + ' without a saved profile'}</p>
       {pending && <div className="disconnect" role="group" aria-label={'Disconnect ' + source}>
         {count ? <>
-          <p>Disconnect {source} and keep {imports} in your library?</p>
+          <p>Disconnect {source} and keep {imports}{hidden > 0 && ', including ' + hidden + ' hidden'}?</p>
           <button type="button" className="btn primary" disabled={busy} onClick={() => disconnect()}>Keep games</button>
           <p id={warning}>Deleting {count === 1 ? 'this game' : 'these games'} permanently erases
             {count === 1 ? ' its' : ' their'} progress, notes and reviews from Backlog and prevents future {source} imports

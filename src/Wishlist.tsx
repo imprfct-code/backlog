@@ -66,15 +66,16 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
   const title = text.trim()
   const term = title.toLowerCase()
   const steam = useSteamSearch(term)
-  const results = term ? matchingGames(term, wishlist, steam?.games ?? []) : []
   const manual = {title, cover: ''}
   const owned = useMemo(() => lookup(games), [games])
+  const results = term ? matchingGames(term, wishlist, steam?.games ?? []).filter(item => !owned(item)?.hidden) : []
   const saved = useMemo(() => lookup(wishlist), [wishlist])
   const suggest = (wish: Wish) => !owned(wish) && !saved(wish) && !hidden.includes(wish.appId ?? 0)
   const coming = term ? [] : upcoming.filter(item => (!item.release || releaseDate(item.release)) && suggest(item))
   const available = term ? [] : released.filter(suggest).slice(0, 6)
   const exact = results.some(item => sameGame(item, manual))
-  const known = term && !exact ? owned(manual) : undefined
+  const match = term && !exact ? owned(manual) : undefined
+  const known = match?.hidden ? undefined : match
 
   function clear() {
     setText('')

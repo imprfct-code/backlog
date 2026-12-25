@@ -1,7 +1,7 @@
 import { once } from 'node:events'
-import type { DatabaseSync } from 'node:sqlite'
 import type { Express } from 'express'
-import { rateLimit } from 'express-rate-limit'
+import type { Database } from './database.ts'
+import { limitRequests } from './limits.ts'
 import { requireUser } from './auth.ts'
 import { psnAvatar } from './psn.ts'
 import { steamAvatar } from './steam.ts'
@@ -55,15 +55,13 @@ async function download(platform: keyof typeof hosts, profile: string) {
   return Buffer.concat(chunks, size)
 }
 
-export function registerProfileAvatar(app: Express, db: DatabaseSync) {
+export function registerProfileAvatar(app: Express, db: Database) {
   const lookup = db.prepare('SELECT profile FROM import_profiles WHERE user_id = ? AND platform = ?')
-  const limit = rateLimit({
+  const limit = limitRequests(db, 'avatar', {
     windowMs: 60_000,
     limit: 10,
     keyGenerator: (_req, res) => res.locals.user.id,
-    legacyHeaders: false,
-    standardHeaders: 'draft-8',
-    message: { error: 'Too many avatar requests. Try again in a minute.' },
+    message: 'Too many avatar requests. Try again in a minute.',
   })
 
   app.get('/api/import/:platform/avatar', requireUser, limit, async (req, res) => {

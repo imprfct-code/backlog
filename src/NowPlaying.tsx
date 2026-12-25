@@ -1,8 +1,9 @@
 import * as motion from 'motion/react-m'
 import { useState } from 'react'
-import { Clock3, Heart, Play, Plus, Shuffle } from 'lucide-react'
+import { Clock3, Play, Plus, Shuffle } from 'lucide-react'
+import { SceneDetails } from './SceneDetails'
 import type { CatalogGame, Game, GameTimes } from '../shared'
-import { Cover, Modal, PlatformIcon } from './ui'
+import { Cover, Modal, PlatformIcon, tiltCover } from './ui'
 import { duration } from './games'
 import './scene.css'
 
@@ -18,16 +19,10 @@ type Props = {
 }
 
 export function Landscape({url, isDusk}: {url: string, isDusk: boolean}) {
-  const [spark, setSpark] = useState(0)
   return (
     <div className="landscape" aria-hidden="true">
       <div className="scenery" style={{backgroundImage: url ? 'url("' + url + '")' : 'none'}}>
-        {isDusk && <>
-          <div className="embers"/>
-          <div className="fire" onPointerDown={() => setSpark(n => n + 1)}>
-            {spark > 0 && <span key={spark}><Heart size={18} fill="currentColor"/></span>}
-          </div>
-        </>}
+        <SceneDetails key={url} url={url} isDusk={isDusk}/>
       </div>
     </div>
   )
@@ -41,6 +36,7 @@ export function NowPlaying({games, times, discover, featured, open, start, add, 
   const playing = games.filter(game => game.status === 'Playing').sort((a,b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
   const showPlaying = !discover && playing.length > 0
   const active = discover ? featured[cursor % (featured.length || 1)] : games.find(game => game.status === 'Backlog')
+  const activeKey = active && ('id' in active ? active.id : active.appId)
   const story = active && times[active.title]?.main
   const options = query === undefined ? [] : games.filter(game =>
     game.status !== 'Playing' && game.title.toLowerCase().includes(query.trim().toLowerCase()))
@@ -67,7 +63,7 @@ export function NowPlaying({games, times, discover, featured, open, start, add, 
         <div className="playing-games">
           {playing.map(game => <motion.button layout="position" className="playing-game" key={game.id} title={game.title}
             aria-label={`Open ${game.title}, ${game.platform}, ${duration(game.minutes)} played`} onClick={() => open(game)}>
-            <span className="case poster"><Cover game={game}/></span>
+            <span className="case poster" onPointerMove={tiltCover}><Cover game={game}/></span>
             <span className="playing-title">{game.title}</span>
             <span className="feature-meta">
               <span><PlatformIcon platform={game.platform}/><span className="platform-name">{game.platform}</span></span>
@@ -76,13 +72,14 @@ export function NowPlaying({games, times, discover, featured, open, start, add, 
           </motion.button>)}
         </div>
       </> : <>
-        {active && <button className="case poster" onClick={() => open(active)} aria-label={'Open ' + active.title}>
+        {active && <button className="case poster" key={activeKey} onPointerMove={tiltCover}
+          onClick={() => open(active)} aria-label={'Open ' + active.title}>
           <Cover game={active}/>
         </button>}
         <div className="spotlight-text">
           <div className="feature-label">{discover ? "Tonight’s pick" : active ? 'Up next' : 'Now playing'}</div>
-          <h1 title={active?.title}>{active?.title ?? (games.length ? 'Nothing in progress' : 'Start your collection')}</h1>
-          {active && <p className="feature-meta">
+          <h1 key={activeKey} title={active?.title}>{active?.title ?? (games.length ? 'Nothing in progress' : 'Start your collection')}</h1>
+          {active && <p className="feature-meta" key={'meta-' + activeKey}>
             {'platform' in active ? <span><PlatformIcon platform={active.platform}/>{active.platform}</span> : <span>{active.genre}</span>}
             {'minutes' in active && active.minutes > 0 && <span><Clock3 size={14}/>{duration(active.minutes)} played</span>}
             {story && <span>{duration(story)} main story</span>}

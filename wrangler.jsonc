@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "backlog",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "secrets": {
+    "required": ["STEAM_API_KEY", "PSN_NPSSO"]
+  },
+  "routes": [
+    { "pattern": "backlog.imprfct.dev/api", "zone_name": "imprfct.dev" },
+    { "pattern": "backlog.imprfct.dev/api/*", "zone_name": "imprfct.dev" }
+  ],
+  "build": {
+    "command": "npm run build:cloudflare"
+  },
+  "assets": {
+    "directory": "./.tmp/worker-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "BACKLOG", "class_name": "Backlog" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Backlog"] }]
+}

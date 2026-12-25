@@ -1,5 +1,5 @@
 import { LazyMotion, MotionConfig } from 'motion/react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { X } from 'lucide-react'
 import { TopBar } from './TopBar'
@@ -8,9 +8,10 @@ import { useWishlist } from './useWishlist'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
-import { resolveStatus, type Game, type GameInput, type GameTimes, type PlayPlan, type Status, type User } from '../shared'
+import { prunePlan, resolveStatus, type Game, type GameInput, type GameTimes, type PlayPlan, type Status, type User } from '../shared'
 import { api } from './api'
 import { catalog, catalogId } from '../catalog'
+import { sameGame } from '../wishlist'
 import { guestGames, guestKey, newGame } from './games'
 import { Modal } from './ui'
 import { clearGuestRankings, PublicTierList, TierList } from './TierList'
@@ -26,16 +27,10 @@ import './style.css'
 type Session = {user: User | null}
 type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null}
 const guestPlanKey = 'backlog.guest.plan'
+const HiddenGames = lazy(() => import('./HiddenGames'))
 const GameDialog = lazy(() => import('./GameDialog'))
 const Picker = lazy(() => import('./Picker'))
 const Wishlist = lazy(() => import('./Wishlist'))
-
-function prunePlan(plan: PlayPlan | null, games: Game[]) {
-  if (!plan) return null
-  const owned = new Set(games.map(game => game.id))
-  const steps = plan.steps.filter(step => owned.has(step.id))
-  return steps.length ? {...plan, steps} : null
-}
 
 function storeGuestPlan(plan: PlayPlan | null) {
   if (plan) localStorage.setItem(guestPlanKey, JSON.stringify(plan))
@@ -60,42 +55,21 @@ function useTimes(games: Game[]) {
   return {times, retryTimes: () => setAttempt(value => value + 1)}
 }
 
-function ConfirmRemoval({games, close, confirm}: {games: Game[], close: () => void, confirm: () => Promise<void>}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const single = games.length === 1
-  return <Modal close={() => { if (!busy) close() }} labelledBy="remove-title">
-    <div className="stack">
-      <h2 id="remove-title">Remove {single ? 'game' : games.length + ' games'}?</h2>
-      <p>{single ? games[0].title + ' (' + games[0].platform + ')' :
-        games.slice(0, 4).map(game => game.title).join(', ') + (games.length > 4 ? ' and ' + (games.length - 4) + ' more' : '')}</p>
-      <p className="muted">This permanently removes {single ? 'this game' : 'these games'} from your library, play plan and tier list, including progress, notes and reviews.
-        {games.some(game => game.externalId) && ' Future imports will skip removed games. Your platform account stays unchanged.'}</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="row">
-        <button className="btn" disabled={busy} onClick={close}>Cancel</button>
-        <button className="btn danger push" disabled={busy} onClick={async () => {
-          setBusy(true)
-          try { await confirm() }
-          catch (err) { setError((err as Error).message); setBusy(false) }
-        }}>{single ? 'Remove game' : 'Remove games'}</button>
-      </div>
-    </div>
-  </Modal>
-}
-
 function App() {
   const [session, setSession] = useState<Session>()
-  const [games, setGames] = useState<Game[]>([])
+  const [allGames, setGames] = useState<Game[]>([])
+  const games = useMemo(() => allGames.filter(game => !game.hidden), [allGames])
+  const hiddenGames = useMemo(() => allGames.filter(game => game.hidden), [allGames])
   const wishes = useWishlist(session && (session.user?.id ?? null))
-  const [plan, setPlan] = useState<PlayPlan | null>(null)
-  const [hidden, setHidden] = useState<number[]>([])
+  const [savedPlan, setPlan] = useState<PlayPlan | null>(null)
+  const plan = useMemo(() => prunePlan(savedPlan, games), [savedPlan, games])
+  const [removedIds, setRemovedIds] = useState<number[]>([])
+  const hidden = useMemo(() => [...removedIds, ...hiddenGames.map(catalogId).filter(id => id !== undefined)], [removedIds, hiddenGames])
   const [failure, setFailure] = useState(false)
   const user = session?.user
   const background = useBackground(user?.id)
   const {page, dialog, open, navigate, onVisibility, publicId, init, libraryQuery} = useNavigation(games, plan, user?.username)
-  const [removing, setRemoving] = useState<Game[]>()
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<string | {text: string, undo: Game[]}>('')
   const [revision, setRevision] = useState(0)
   const [guide, setGuide] = useState(false)
   const {times, retryTimes} = useTimes(games)
@@ -108,9 +82,10 @@ function App() {
       hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
       plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
     }
-    setPlan(prunePlan(library.plan, library.games))
+    setPlan(library.plan)
     setGames(library.games)
-    setHidden(library.hidden)
+    setRemovedIds(library.hidden)
+    setNotice('')
     let intro = false
     if (next.user && !library.games.length) {
       try { intro = !localStorage.getItem('backlog.guide.' + next.user.id) }
@@ -126,8 +101,16 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (!session || !savedPlan) return
+    const next = session.user ? plan : prunePlan(savedPlan, allGames, true)
+    if (next === savedPlan) return
+    setPlan(next)
+    if (!session.user) storeGuestPlan(next)
+  }, [plan, savedPlan, session, allGames])
+
+  useEffect(() => {
     if (!notice) return
-    const timer = setTimeout(() => setNotice(''), 3400)
+    const timer = setTimeout(() => setNotice(''), typeof notice === 'string' ? 3400 : 6500)
     return () => clearTimeout(timer)
   }, [notice])
 
@@ -142,14 +125,17 @@ function App() {
       setGames(current => current.map(game => attached(game) ? {...game, detached: true} : game))
       return
     }
-    forgetGames(games.filter(attached))
+    forgetGames(allGames.filter(attached))
   }
 
   async function addGame(data: GameInput) {
+    if (hiddenGames.some(game => game.platform === data.platform && sameGame(game, data))) {
+      throw new Error('Restore this game from Hidden games first.')
+    }
     const game = user ? (await api<{game: Game}>('/api/games', 'POST', data)).game
       : resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
     if (game.status === 'Playing') setGuide(false)
-    replace([game, ...games])
+    replace([game, ...allGames])
     wishes.acquired([game])
   }
 
@@ -170,11 +156,6 @@ function App() {
 
   function replace(next: Game[]) {
     if (!user) localStorage.setItem(guestKey, JSON.stringify(next))
-    if (plan && next.length < games.length) {
-      const pruned = prunePlan(plan, next)
-      if (!user) storeGuestPlan(pruned)
-      setPlan(pruned)
-    }
     setGames(next)
   }
   async function update(game: Game, changes: Partial<GameInput>) {
@@ -183,7 +164,7 @@ function App() {
       : resolveStatus({...game, ...changes})
     const apply = (items: Game[]) => items.map(item => item.id === game.id ? saved : item)
     if (user) setGames(apply)
-    else replace(apply(games))
+    else replace(apply(allGames))
     if (changes.status === 'Playing') setGuide(false)
     if (changes.title || changes.platform) wishes.acquired([saved])
   }
@@ -193,7 +174,7 @@ function App() {
       setGames(result.games)
     } else {
       const selected = new Set(ids)
-      replace(games.map(game => {
+      replace(allGames.map(game => {
         if (!selected.has(game.id)) return game
         return status === 'auto' ? resolveStatus({...game, statusMode: 'auto'}) : {...game, statusMode: 'manual', status}
       }))
@@ -214,32 +195,49 @@ function App() {
     setNotice(existing ? 'Changes saved' : data.title + ' added')
     if (existing || page === 'Tier list') open()
   }
-  async function remove(selected: Game[]) {
+
+  async function hideGame(game: Game, changes?: Partial<GameInput>) {
+    if (changes) await update(game, changes)
+    await changeVisibility([game], true)
+  }
+
+  async function changeVisibility(selected: Game[], hide: boolean) {
     const ids = new Set(selected.map(game => game.id))
+    const apply = (items: Game[]) => items.map(game => ids.has(game.id) ? {...game, hidden: hide} : game)
     if (user) {
-      if (ids.size === 1) await api('/api/games/' + selected[0].id, 'DELETE')
-      else await api('/api/games/delete', 'POST', {ids: [...ids]})
-    } else clearGuestRankings(ids)
-    forgetGames(selected)
-    setRemoving(undefined)
-    if (dialog) open()
-    setNotice(ids.size === 1 ? 'Game removed' : ids.size + ' games removed')
+      const {plan, avatar} = await api<{plan: PlayPlan | null, avatar: string | null}>(
+        '/api/games/visibility', 'POST', {ids: [...ids], hidden: hide})
+      setGames(apply)
+      setPlan(plan)
+      if (user.avatar !== avatar) setSession({user: {...user, avatar}})
+    } else replace(apply(guestGames()))
+    if (page === 'Discover' || page === 'Tier list') setRevision(value => value + 1)
+    if (dialog && dialog !== 'hidden') open()
+    const subject = selected.length === 1 ? selected[0].title : selected.length + ' games'
+    setNotice(hide ? {text: subject + ' hidden', undo: selected} : subject + ' restored')
+  }
+
+  async function remove(game: Game) {
+    if (user) await api('/api/games/' + game.id, 'DELETE')
+    else clearGuestRankings(new Set([game.id]))
+    forgetGames([game])
+    setNotice('Game deleted')
   }
 
   function forgetGames(selected: Game[]) {
     const ids = new Set(selected.map(game => game.id))
-    const excluded = new Set(hidden)
+    const excluded = new Set(removedIds)
     for (const game of selected) {
       const id = catalogId(game)
       if (id) excluded.add(id)
     }
-    setHidden([...excluded])
+    setRemovedIds([...excluded])
     if (!user) localStorage.setItem('backlog.guest.hidden', JSON.stringify([...excluded]))
-    replace(games.filter(game => !ids.has(game.id)))
+    replace(allGames.filter(game => !ids.has(game.id)))
+    if (page === 'Discover') setRevision(value => value + 1)
     if (user?.avatar && selected.some(game => game.cover === user.avatar)) {
       api<Session>('/api/session').then(setSession).catch(() => setNotice('Could not refresh your avatar.'))
     }
-    if (page === 'Discover') setRevision(value => value + 1)
   }
 
   if (failure) return (
@@ -252,7 +250,10 @@ function App() {
   if (publicId) return <PublicTierList id={publicId}/>
   const close = () => open()
   const add = () => open('add')
-  const hasSamples = !user && games.some(game => game.id.startsWith('sample-'))
+  const hide = (selected: Game[]) => changeVisibility(selected, true)
+  const restore = (game: Game) => changeVisibility([game], false)
+  const showHidden = () => open('hidden')
+  const hasSamples = !user && allGames.some(game => game.id.startsWith('sample-'))
   const showScene = page === 'Library' || page === 'Discover'
   const showGuide = user && page === 'Library' && (guide || libraryQuery.params.get('guide') === '1')
 
@@ -293,45 +294,49 @@ function App() {
               <p role="alert">Could not load your wishlist.</p>
               <button className="link" onClick={wishes.retry}>Try again</button>
             </div> : wishes.loading ? <p role="status">Loading wishlist…</p> :
-            <Wishlist games={games} hidden={hidden} wishlist={wishes.items} change={wishes.change} acquire={async wish => {
+            <Wishlist games={allGames} hidden={hidden} wishlist={wishes.items} change={wishes.change} acquire={async wish => {
               const entry = catalog.find(item => item.appId === wish.appId)
               await addGame(newGame(entry ?? wish))
               setNotice(wish.title + ' moved to your library')
             }}/>}
           </Suspense> :
-          page === 'Tier list' ? <TierList onVisibility={onVisibility} guest={!user} games={games} add={add} signIn={() => open('account')}/> :
+          page === 'Tier list' ? <TierList key={revision} onVisibility={onVisibility} guest={!user} games={games} add={add} signIn={() => open('account')}/> :
           page === 'Statistics' ? <Stats games={games}/> :
           showGuide && !games.length ? <StarterShelf hidden={hidden} add={entry => entry ? open({entry: newGame(entry)}) : add()}
             wishlist={() => navigate('Wishlist')}/> :
             <Library key={page + revision} query={libraryQuery} games={games} add={add} edit={open} importGames={() => open('import')}
-              remove={setRemoving} times={times ?? {}} setStatuses={setStatuses}
+              hide={hide} showHidden={showHidden} hiddenCount={hiddenGames.length} times={times ?? {}} setStatuses={setStatuses}
               toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />}
         {hasSamples && page === 'Library' && <button className="clear-samples" onClick={() => open('samples')}>Clear sample games</button>}
       </main>
       {dialog && (
         <Modal close={close} key={typeof dialog === 'string' ? dialog : 'id' in dialog ? dialog.id : 'new'}>
-          {dialog === 'account' && <AccountDialog games={games} onDisconnect={disconnect} user={user ?? null}
+          {dialog === 'account' && <AccountDialog games={allGames} onDisconnect={disconnect} user={user ?? null}
             quickStart={() => { navigate('Library'); libraryQuery.update({guide: '1'}) }}
             onAvatar={avatar => { if (user) setSession({user: {...user, avatar}}) }} openImport={() => open('import')} onChange={next => {
             openLibrary({user: next}, true).catch(() => setFailure(true))
             if (!next) setNotice('Signed out')
             else setNotice(user ? 'Account updated' : 'Signed in as ' + next.name)
           }}/>}
-          {(dialog === 'import' || dialog === 'playstation') && <ImportDialog games={games} onDisconnect={disconnect}
+          {(dialog === 'import' || dialog === 'playstation') && <ImportDialog games={allGames} onDisconnect={disconnect}
             initialPlatform={dialog === 'playstation' ? 'PSN' : 'Steam'} guest={!user} signIn={() => open('account')} finish={result => {
             setGames(result.games)
-            if (result.games.some(game => game.status === 'Playing')) setGuide(false)
+            if (result.games.some(game => !game.hidden && game.status === 'Playing')) setGuide(false)
             wishes.acquired(result.games)
             showLibrary()
             setNotice(result.added + ' added, ' + result.updated + ' updated' + (result.skipped ? ', ' + result.skipped + ' skipped' : ''))
           }}/>}
+          {dialog === 'hidden' && <Suspense fallback={<p className="muted">Loading hidden games…</p>}>
+            <HiddenGames games={hiddenGames} restore={restore} remove={remove}/>
+          </Suspense>}
           {(dialog === 'add' || typeof dialog === 'object') &&
             <Suspense fallback={<p className="muted">Loading game…</p>}>
               <GameDialog game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
                 initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}
                 times={times ?? {}}
-                guest={!user} hidden={hidden} save={save} remove={setRemoving} update={update} close={close}
-                games={games} wishlist={wishes.items} changeWish={wishes.change}/>
+                guest={!user} hidden={hidden} save={save} hide={hideGame} update={update} close={close}
+                hiddenGames={hiddenGames} showHidden={showHidden} restore={restore}
+                games={allGames} wishlist={wishes.items} changeWish={wishes.change}/>
             </Suspense>}
           {(dialog === 'time' || dialog === 'random') &&
             <Suspense fallback={<p className="muted">Loading games…</p>}>
@@ -347,15 +352,21 @@ function App() {
             <h2 id="dialog-title">Remove sample games?</h2>
             <p>Your own games will stay. This also removes changes to the samples.</p>
             <button className="btn danger" onClick={() => {
-              clearGuestRankings(new Set(games.filter(game => game.id.startsWith('sample-')).map(game => game.id)))
-              replace(games.filter(game => !game.id.startsWith('sample-')))
+              clearGuestRankings(new Set(allGames.filter(game => game.id.startsWith('sample-')).map(game => game.id)))
+              replace(allGames.filter(game => !game.id.startsWith('sample-')))
               showLibrary()
             }}>Remove samples</button>
           </div>}
         </Modal>
       )}
-      {removing && <ConfirmRemoval games={removing} close={() => setRemoving(undefined)} confirm={() => remove(removing)}/>}
-      {notice && <div role="status" className="toast">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}><X size={15}/></button></div>}
+      {notice && <div role="status" className="toast">
+        <span>{typeof notice === 'string' ? notice : notice.text}</span>
+        {typeof notice !== 'string' && <button className="link" onClick={() => {
+          setNotice('')
+          changeVisibility(notice.undo, false).catch(error => setNotice(error.message))
+        }}>Undo</button>}
+        <button aria-label="Dismiss" onClick={() => setNotice('')}><X size={15}/></button>
+      </div>}
     </>
   )
 }

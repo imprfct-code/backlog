@@ -1,6 +1,6 @@
 import * as motion from 'motion/react-m'
-import { createContext, type RefObject, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Gamepad2, X } from 'lucide-react'
+import { createContext, type PointerEvent, type RefObject, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Gamepad2, Heart, Infinity as InfinityIcon, X } from 'lucide-react'
 import { siEpicgames, siNintendoswitch, siPlaystation, siSteam, siXbox } from 'simple-icons'
 import { type GameInput, type Platform, type Status } from '../shared'
 
@@ -8,6 +8,32 @@ export const DialogContainer = createContext<RefObject<HTMLDialogElement | null>
 
 export function ActiveMark({group}: {group: string}) {
   return <motion.span layoutId={group} className="active-mark" aria-hidden="true"/>
+}
+
+export function tiltCover(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const cover = event.currentTarget
+  const rect = cover.getBoundingClientRect()
+  const x = (event.clientX - rect.left) / rect.width
+  const y = (event.clientY - rect.top) / rect.height
+  cover.style.setProperty('--light-x', x * 100 + '%')
+  cover.style.setProperty('--light-y', y * 100 + '%')
+  cover.style.setProperty('--tilt-x', (0.5 - y) * 12 + 'deg')
+  cover.style.setProperty('--tilt-y', (x - 0.5) * 16 + 'deg')
+}
+
+export function FavoriteHeart({active, size = 17}: {active: boolean, size?: number}) {
+  const icon = useRef<HTMLSpanElement>(null)
+  const previous = useRef(active)
+  useEffect(() => {
+    if (previous.current !== active && icon.current) {
+      icon.current.dataset.filled = String(active)
+      previous.current = active
+    }
+  }, [active])
+  return <span className="favorite-heart" aria-hidden="true" ref={icon}>
+    <Heart size={size} fill={active ? 'currentColor' : 'none'}/>
+  </span>
 }
 
 export function Modal({children, close, labelledBy = 'dialog-title'}: {children: ReactNode, close: () => void, labelledBy?: string}) {
@@ -65,8 +91,11 @@ export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
   return <img src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
 }
 
-export function GameStatus({status}: {status: Status}) {
-  return <span className="status" data-status={status}>{status}</span>
+export function GameStatus({status, iconOnly = false}: {status: Status, iconOnly?: boolean}) {
+  return <span key={status} className="status" data-status={status} aria-hidden={iconOnly}>
+    {status === 'Continuous' && <InfinityIcon size={16} aria-hidden="true"/>}
+    {!iconOnly && status}
+  </span>
 }
 
 function SteamHeader({appId, title}: {appId: string, title: string}) {

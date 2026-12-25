@@ -99,12 +99,13 @@ async function resolveSteamId(profile: string, signal?: AbortSignal) {
 export async function steamAvatar(profile: string, signal: AbortSignal) {
   const steamid = await resolveSteamId(profile, signal)
   const result = await request('ISteamUser/GetPlayerSummaries/v2', { steamids: steamid }, signal)
-  const players = z.array(z.object({
+  const playerSchema = z.object({
     steamid: z.string(),
     avatarfull: z.string().optional(),
     avatarmedium: z.string().optional(),
     avatar: z.string().optional(),
-  })).parse(result?.response?.players)
+  })
+  const { response: { players } } = z.object({ response: z.object({ players: z.array(playerSchema) }) }).parse(result)
   const player = players.find(item => item.steamid === steamid)
   return player?.avatarfull || player?.avatarmedium || player?.avatar
 }
@@ -142,13 +143,18 @@ async function loadAchievements(steamid: string, queue: SteamGame[]) {
   }
 }
 
-export async function fetchSteam(profile: string, knownAppIds: ReadonlySet<string> = new Set()): Promise<ImportedGame[]> {
+export async function fetchSteam(
+  profile: string,
+  knownAppIds: ReadonlySet<string> = new Set(),
+  hiddenAppIds: ReadonlySet<string> = new Set(),
+): Promise<ImportedGame[]> {
   const steamid = await resolveSteamId(profile)
   const result = await request('IPlayerService/GetOwnedGames/v1', {
     input_json: JSON.stringify({ steamid, include_appinfo: true, include_played_free_games: true }),
   })
   if (!result) throw new Error('Steam could not load your library. Check your profile and try again.')
   const games = ownedGames(result)
-  await loadAchievements(steamid, achievementQueue(games, knownAppIds))
+  const visible = games.filter(game => !hiddenAppIds.has(String(game.appid)))
+  await loadAchievements(steamid, achievementQueue(visible, knownAppIds))
   return games.map(toGame)
 }

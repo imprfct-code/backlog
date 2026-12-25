@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import type { Express } from 'express'
-import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { catalog, catalogId, validCover } from '../catalog.ts'
-import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type PlayPlan, type Review } from '../shared.ts'
+import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
+import { sameGame } from '../wishlist.ts'
+import type { Database } from './database.ts'
+import { limitRequests } from './limits.ts'
 import { requireUser } from './auth.ts'
-import { readPlan } from './plan.ts'
+import { avatarFor } from './avatars.ts'
+import { readPlan, removeFromPlan } from './plan.ts'
 import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
 import { fetchSteam, parseSteam } from './steam.ts'
 import { removeFromTiers } from './tiers.ts'
@@ -39,6 +41,7 @@ const selection = z.strictObject({
 const statusUpdate = selection.extend({
   status: z.enum([...statuses, 'auto']),
 })
+const visibilityUpdate = selection.extend({ hidden: z.boolean() })
 const importPlatform = z.enum(['Steam', 'PSN'])
 const importInput = z.strictObject({
   platform: importPlatform,
@@ -89,7 +92,7 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
   })
 }
 
-export function registerLibrary(app: Express, db: DatabaseSync) {
+export function registerLibrary(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS games (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -101,6 +104,8 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       ON games(user_id, json_extract(game, '$.platform'), json_extract(game, '$.externalId'));
     CREATE INDEX IF NOT EXISTS games_feed ON games(json_extract(game, '$.review.updatedAt') DESC)
       WHERE json_extract(game, '$.review.isPublic') = 1;
+    CREATE VIEW IF NOT EXISTS visible_games AS
+      SELECT rowid AS game_rowid, * FROM games WHERE json_extract(game, '$.hidden') IS NOT 1;
     CREATE TABLE IF NOT EXISTS removed_games (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       platform TEXT NOT NULL,
@@ -116,6 +121,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
     );
   `)
   const select = db.prepare('SELECT game FROM games WHERE user_id = ? ORDER BY rowid DESC')
+  const hiddenGames = db.prepare("SELECT game FROM games WHERE user_id = ? AND json_extract(game, '$.hidden') = 1")
   const find = db.prepare('SELECT game FROM games WHERE user_id = ? AND id = ?')
   const remove = db.prepare('DELETE FROM games WHERE user_id = ? AND id = ?')
   const exclude = db.prepare('INSERT OR IGNORE INTO removed_games (user_id, platform, external_id) VALUES (?, ?, ?)')
@@ -123,19 +129,8 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
   const upsert = db.prepare(`
     INSERT INTO games (user_id, id, game) VALUES (?, ?, ?)
     ON CONFLICT (user_id, id) DO UPDATE SET game = excluded.game
+    WHERE games.game <> excluded.game
   `)
-
-  function transaction<T>(run: () => T): T {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const result = run()
-      db.exec('COMMIT')
-      return result
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
-  }
 
   function readGame(row: Record<string, unknown>): Game {
     return resolveStatus(JSON.parse(row.game as string))
@@ -158,9 +153,9 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
            json_extract(game, '$.review.text') AS text,
            json_extract(game, '$.review.rating') AS rating,
            json_extract(game, '$.review.updatedAt') AS updatedAt
-    FROM games JOIN users ON users.id = games.user_id
+    FROM visible_games JOIN users ON users.id = visible_games.user_id
     WHERE json_extract(game, '$.review.isPublic') = 1
-    ORDER BY updatedAt DESC, games.rowid DESC
+    ORDER BY updatedAt DESC, game_rowid DESC
     LIMIT 50
   `)
 
@@ -182,6 +177,13 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Check the game details and try again.' })
       return
     }
+    for (const row of hiddenGames.iterate(res.locals.user.id)) {
+      const hidden = readGame(row)
+      if (hidden.platform === data.platform && sameGame(hidden, data)) {
+        res.status(409).json({ error: 'Restore this game from Hidden first.' })
+        return
+      }
+    }
     const game = resolveStatus({
       ...data,
       review: updateReview(data.review),
@@ -189,7 +191,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       id: randomUUID(),
       createdAt: Date.now(),
     })
-    transaction(() => save(res.locals.user.id, game))
+    db.transaction(() => save(res.locals.user.id, game))
     res.status(201).json({ game })
   })
 
@@ -202,9 +204,10 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
     const userId = res.locals.user.id
     const ids = new Set(data.ids)
     const { status } = data
-    const games = transaction(() => {
+    const games = db.transaction(() => {
       const library = list(userId)
       if (library.filter(game => ids.has(game.id)).length !== ids.size) return
+      if (status === 'Continuous') removeFromPlan(db, userId, ids)
       return library.map(game => {
         if (!ids.has(game.id)) return game
         const updated = resolveStatus(status === 'auto'
@@ -250,7 +253,12 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       review: updateReview(data.review, previous.review),
       statusMode: data.statusMode ?? (data.status ? 'manual' : previous.statusMode),
     })
-    transaction(() => save(userId, game))
+    db.transaction(() => {
+      save(userId, game)
+      if (game.status === 'Continuous' && previous.status !== 'Continuous') {
+        removeFromPlan(db, userId, new Set([game.id]))
+      }
+    })
     res.json({ game })
   })
 
@@ -265,33 +273,40 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       remove.run(userId, game.id)
     }
     removeFromTiers(db, userId, ids)
+    removeFromPlan(db, userId, ids)
     db.prepare('DELETE FROM avatars WHERE user_id = ? AND game_id IN (SELECT value FROM json_each(?))')
       .run(userId, JSON.stringify([...ids]))
-
-    const row = db.prepare('SELECT plan FROM play_plans WHERE user_id = ?').get(userId)
-    if (!row) return
-    const plan: PlayPlan = JSON.parse(row.plan as string)
-    const steps = plan.steps.filter(step => !ids.has(step.id))
-    if (steps.length === plan.steps.length) return
-    if (steps.length) {
-      db.prepare('UPDATE play_plans SET plan = ? WHERE user_id = ?').run(JSON.stringify({ ...plan, steps }), userId)
-    } else {
-      db.prepare('DELETE FROM play_plans WHERE user_id = ?').run(userId)
-    }
   }
 
-  function deleteGamesById(userId: string, ids: Set<string>) {
-    return transaction(() => {
+  function withSelection(userId: string, ids: Set<string>, apply: (userId: string, games: Game[]) => void) {
+    return db.transaction(() => {
       const games: Game[] = []
       for (const id of ids) {
         const row = find.get(userId, id)
         if (!row) return false
         games.push(readGame(row))
       }
-      removeGames(userId, games)
+      apply(userId, games)
       return true
     })
   }
+
+  app.post('/api/games/visibility', requireUser, (req, res) => {
+    const { data } = visibilityUpdate.safeParse(req.body)
+    if (!data) {
+      res.status(400).json({ error: 'Select up to 20,000 games and a visibility setting.' })
+      return
+    }
+    const userId = res.locals.user.id
+    const changed = withSelection(userId, new Set(data.ids), (owner, games) => {
+      for (const game of games) upsert.run(owner, game.id, JSON.stringify({ ...game, hidden: data.hidden || undefined }))
+    })
+    if (!changed) {
+      res.status(404).json({ error: 'One or more games were not found.' })
+      return
+    }
+    res.json({ plan: readPlan(db, userId, list(userId)), avatar: avatarFor(db, userId) })
+  })
 
   app.post('/api/games/delete', requireUser, (req, res) => {
     const { data } = selection.safeParse(req.body)
@@ -299,7 +314,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Select between 1 and 20,000 games.' })
       return
     }
-    if (!deleteGamesById(res.locals.user.id, new Set(data.ids))) {
+    if (!withSelection(res.locals.user.id, new Set(data.ids), removeGames)) {
       res.status(404).json({ error: 'One or more games were not found.' })
       return
     }
@@ -307,7 +322,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
   })
 
   app.delete('/api/games/:id', requireUser, (req, res) => {
-    if (!deleteGamesById(res.locals.user.id, new Set([String(req.params.id)]))) {
+    if (!withSelection(res.locals.user.id, new Set([String(req.params.id)]), removeGames)) {
       res.status(404).json({ error: 'Game not found.' })
       return
     }
@@ -328,7 +343,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
     ON CONFLICT (user_id, platform) DO UPDATE SET sync_id = excluded.sync_id
   `)
   const saveProfile = db.prepare(`
-    UPDATE import_profiles SET profile = ? WHERE user_id = ? AND platform = ? AND sync_id = ?
+    UPDATE import_profiles SET profile = ? WHERE user_id = ? AND platform = ? AND sync_id = ? RETURNING user_id
   `)
 
   app.get('/api/import', requireUser, (_req, res) => {
@@ -347,7 +362,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       return
     }
     const userId = res.locals.user.id
-    transaction(() => {
+    db.transaction(() => {
       disconnect.run(userId, data)
       if (req.query.removeGames === '1') {
         const attached = list(userId).filter(game => game.platform === data && game.externalId && !game.detached)
@@ -363,20 +378,21 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
     if (platform === 'PSN') return profile ? fetchPsn(profile) : parsePsn(data)
     if (!profile) return parseSteam(data)
     const knownAppIds = new Set<string>()
+    const hiddenAppIds = new Set<string>()
     for (const game of list(userId)) {
-      if (game.platform === 'Steam' && game.externalId && game.total != null) knownAppIds.add(game.externalId)
+      if (game.platform !== 'Steam' || !game.externalId) continue
+      if (game.hidden) hiddenAppIds.add(game.externalId)
+      else if (game.total != null) knownAppIds.add(game.externalId)
     }
-    return fetchSteam(profile, knownAppIds)
+    return fetchSteam(profile, knownAppIds, hiddenAppIds)
   }
 
-  const limit = rateLimit({
+  const limit = limitRequests(db, 'sync', {
     limit: 6,
     windowMs: 10 * 60 * 1000,
     keyGenerator: (_req, res) => res.locals.user.id,
     skip: req => !req.body?.profile,
-    legacyHeaders: false,
-    standardHeaders: 'draft-8',
-    message: { error: 'Too many sync requests. Try again in 10 minutes.' },
+    message: 'Too many sync requests. Try again in 10 minutes.',
   })
 
   app.post('/api/import', requireUser, limit, async (req, res) => {
@@ -403,8 +419,8 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       return
     }
 
-    const result = transaction(() => {
-      if (profile && !saveProfile.run(profile.split(/[?#]/, 1)[0], userId, platform, syncId).changes) return
+    const result = db.transaction(() => {
+      if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], userId, platform, syncId)) return
       const removed = new Set(exclusions.all(userId, platform).map(row => row.external_id))
       const incoming = items.filter(({ externalId, psnPlayId }) => {
         if (!removed.has(externalId) && (!psnPlayId || !removed.has(psnPlayId))) return true
@@ -414,6 +430,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
         return false
       })
       let added = 0
+      let skipped = items.length - incoming.length
       const games = list(userId).filter(game => game.platform === platform)
       const imported = new Map<string, Game>()
       const matches = platform === 'PSN' ? psnMatches(games, incoming) : undefined
@@ -426,13 +443,17 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
         const key = titleKey(item.title)
         const previous = imported.get(item.externalId) ?? (item.psnPlayId ? imported.get(item.psnPlayId) : undefined)
           ?? matches?.get(item.externalId) ?? manual.get(key)
+        if (previous?.hidden) {
+          skipped++
+          continue
+        }
         const game = mergeGame(platform, item, previous)
         save(userId, game)
         if (!previous) added++
         else if (!previous.externalId) manual.delete(key)
         imported.set(item.externalId, game)
       }
-      return { added, updated: incoming.length - added, skipped: items.length - incoming.length }
+      return { added, updated: items.length - added - skipped, skipped }
     })
     if (!result) {
       res.status(409).json({ error: 'This sync is no longer active.' })

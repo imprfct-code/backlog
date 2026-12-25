@@ -10,7 +10,7 @@ export const usernamePattern = /^[a-z0-9_-]{3,30}$/
 
 export const platforms = ['Steam', 'PSN', 'Nintendo', 'Xbox', 'Epic Games', 'Other'] as const
 export type Platform = typeof platforms[number]
-export const statuses = ['Backlog', 'Playing', 'Paused', 'Beaten', 'Dropped'] as const
+export const statuses = ['Backlog', 'Playing', 'Continuous', 'Paused', 'Beaten', 'Dropped'] as const
 export type Status = typeof statuses[number]
 
 export type GameTimes = {
@@ -78,6 +78,7 @@ export type Game = GameInput & Progress & {
   id: string
   externalId?: string
   detached?: boolean
+  hidden?: boolean
   createdAt: number
 }
 
@@ -91,6 +92,14 @@ export type PlayPlan = {
   remaining: boolean
   includeStarted: boolean
   steps: { id: string, minutes: number }[]
+}
+
+export function prunePlan(plan: PlayPlan | null, games: Game[], includeHidden = false): PlayPlan | null {
+  if (!plan) return null
+  const eligible = new Set(games.filter(game => (includeHidden || !game.hidden) && game.status !== 'Continuous').map(game => game.id))
+  const steps = plan.steps.filter(step => eligible.has(step.id))
+  if (!steps.length) return null
+  return steps.length === plan.steps.length ? plan : { ...plan, steps }
 }
 
 export type TierRow = {

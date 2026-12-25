@@ -13,6 +13,7 @@ import type { Game, ImportedGame } from '../shared.ts'
 
 const id = z.string().regex(/^[\w-]{1,128}$/)
 const name = z.string().trim().min(1).max(256)
+const category = z.string().trim().max(80).nullish()
 const count = z.int().min(0).max(10000).default(0)
 const trophies = z.object({ bronze: count, silver: count, gold: count, platinum: count })
   .transform(({ bronze, silver, gold, platinum }) => bronze + silver + gold + platinum)
@@ -28,6 +29,7 @@ const library = z.object({
   trophyTitles: z.array(z.object({
     npCommunicationId: id,
     trophyTitleName: name,
+    category,
     trophyTitlePlatform: z.string().max(80).optional(),
     trophyTitleIconUrl: cover,
     earnedTrophies: trophies.optional(),
@@ -38,11 +40,16 @@ const library = z.object({
     titleId: id,
     name,
     imageUrl: cover,
-    category: z.string().max(80).optional(),
+    category,
     playDuration: z.string().max(40).nullish(),
     lastPlayedDateTime: z.string().max(64).nullish(),
   })).max(20000).default([]),
 })
+
+function isGame(item: { category?: string | null }) {
+  // Older exports and trophy lists can omit the category entirely.
+  return !item.category || /(?:^|_)(game|gd)$/i.test(item.category)
+}
 
 function minutes(duration: string | null | undefined) {
   if (!duration) return 0
@@ -91,7 +98,7 @@ export function parsePsn(input: unknown): ImportedGame[] {
   if (!result.success) throw new Error('Choose a PSN JSON file with trophyTitles or titles.')
   const games = new Map<string, ImportedGame>()
   for (const item of result.data.trophyTitles) {
-    if (item.hiddenFlag) continue
+    if (item.hiddenFlag || !isGame(item)) continue
     games.set(item.npCommunicationId, {
       externalId: item.npCommunicationId,
       psnPlatform: item.trophyTitlePlatform,
@@ -104,7 +111,7 @@ export function parsePsn(input: unknown): ImportedGame[] {
   }
 
   const sets = uniqueEditions([...games.values()])
-  const titles = new Map(result.data.titles.map(item => [item.titleId, item]))
+  const titles = new Map(result.data.titles.filter(isGame).map(item => [item.titleId, item]))
   const history = [...titles.values()].map(item => {
     const inferred = item.titleId.startsWith('PPSA') ? 'PS5' : item.titleId.startsWith('CUSA') ? 'PS4' : ''
     const lastPlayed = Date.parse(item.lastPlayedDateTime ?? '')
@@ -212,7 +219,10 @@ export async function fetchPsn(profile: string): Promise<ImportedGame[]> {
       }),
     ])
     return parsePsn({ trophyTitles, titles })
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && /too many subrequests/i.test(error.message)) {
+      throw new Error('This PSN library is too large to sync online. Import a JSON file instead.')
+    }
     throw new Error(profileError)
   }
 }

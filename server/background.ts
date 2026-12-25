@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import type { Express } from 'express'
 import { z } from 'zod'
+import type { Database } from './database.ts'
 import { requireUser } from './auth.ts'
 import { decodeImage } from './avatars.ts'
 
@@ -11,7 +11,7 @@ const backgroundInput = z.union([
 ])
 const maxBytes = 2 * 1024 * 1024
 
-export function registerBackground(app: Express, db: DatabaseSync) {
+export function registerBackground(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS backgrounds (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

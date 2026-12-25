@@ -1,7 +1,8 @@
 import type { Express } from 'express'
-import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import type { Wish } from '../wishlist.ts'
+import type { Database } from './database.ts'
+import { limitRequests } from './limits.ts'
 
 const query = z.string().trim().min(1).max(100)
 const results = z.object({
@@ -74,13 +75,11 @@ async function searchSteam(term: string) {
   return games
 }
 
-export function registerSearch(app: Express) {
-  const limit = rateLimit({
+export function registerSearch(app: Express, db: Database) {
+  const limit = limitRequests(db, 'search', {
     limit: 30,
     windowMs: 60_000,
-    legacyHeaders: false,
-    standardHeaders: 'draft-8',
-    message: { error: 'Too many searches. Try again in a minute.' },
+    message: 'Too many searches. Try again in a minute.',
   })
 
   app.get('/api/search', limit, async (req, res) => {

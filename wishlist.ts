@@ -20,8 +20,8 @@ export function sameGame(a: Wish, b: Wish): boolean {
   return (left.cover !== null && left.cover === right.cover) || left.titleKey === right.titleKey
 }
 
-export function lookup(items: Wish[]) {
-  const index = new Map<string | number, Wish[]>()
+export function lookup<T extends Wish>(items: T[]) {
+  const index = new Map<string | number, T[]>()
   for (const item of items) {
     for (const key of Object.values(wishKeys(item))) {
       if (key === null) continue

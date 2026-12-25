@@ -1,9 +1,9 @@
 import { hash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import type { Express, Request, RequestHandler, Response } from 'express'
-import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { usernamePattern, type User } from '../shared.ts'
+import type { Database } from './database.ts'
+import { limitRequests } from './limits.ts'
 import { avatarFor, registerAvatars } from './avatars.ts'
 
 const name = z.string().trim().min(1).max(50)
@@ -19,7 +19,7 @@ const update = registration.partial().extend({
 const deletion = z.strictObject({ currentPassword })
 const sessionDuration = 30 * 24 * 60 * 60 * 1000
 
-function availableUsername(db: DatabaseSync, name: string) {
+function availableUsername(db: Database, name: string) {
   const slug = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-').slice(0, 30).replace(/^[-_]+|[-_]+$/g, '')
   const base = slug.length >= 3 ? slug : 'player'
@@ -29,9 +29,8 @@ function availableUsername(db: DatabaseSync, name: string) {
   return candidate
 }
 
-function migrateUsernames(db: DatabaseSync) {
-  db.exec('BEGIN IMMEDIATE')
-  try {
+function migrateUsernames(db: Database) {
+  db.transaction(() => {
     const columns = db.prepare('PRAGMA table_info(users)').all()
     if (!columns.some(column => column.name === 'username')) {
       db.exec('ALTER TABLE users ADD COLUMN username TEXT COLLATE NOCASE')
@@ -39,12 +38,8 @@ function migrateUsernames(db: DatabaseSync) {
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_by_username ON users(username COLLATE NOCASE)')
     const missing = db.prepare('SELECT id, name FROM users WHERE username IS NULL ORDER BY rowid').all()
     const assign = db.prepare('UPDATE users SET username = ? WHERE id = ?')
-    for (const user of missing) assign.run(availableUsername(db, user.name as string), user.id)
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
+    for (const user of missing) assign.run(availableUsername(db, user.name as string), user.id as string)
+  })
 }
 
 function hashPassword(password: string, salt = randomBytes(16).toString('hex')) {
@@ -84,7 +79,7 @@ export const requireUser: RequestHandler = (_req, res, next) => {
   next()
 }
 
-export function registerAuth(app: Express, db: DatabaseSync) {
+export function registerAuth(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -103,12 +98,10 @@ export function registerAuth(app: Express, db: DatabaseSync) {
 
   migrateUsernames(db)
 
-  const limit = rateLimit({
+  const limit = limitRequests(db, 'auth', {
     limit: 20,
     windowMs: 10 * 60 * 1000,
-    legacyHeaders: false,
-    standardHeaders: 'draft-8',
-    message: { error: 'Too many attempts. Please try again in 10 minutes.' },
+    message: 'Too many attempts. Please try again in 10 minutes.',
   })
   const lookup = db.prepare(`
     SELECT users.id, name, username, email FROM users JOIN sessions ON sessions.user_id = users.id
@@ -158,10 +151,10 @@ export function registerAuth(app: Express, db: DatabaseSync) {
 
     const digest = await hashPassword(data.password)
     const user = { id: randomUUID(), name: data.name, username: availableUsername(db, data.name), email: data.email }
-    const result = db.prepare(`
-      INSERT OR IGNORE INTO users (id, name, username, email, password_hash) VALUES (?, ?, ?, ?, ?)
-    `).run(user.id, user.name, user.username, user.email, digest)
-    if (!result.changes) {
+    const inserted = db.prepare(`
+      INSERT OR IGNORE INTO users (id, name, username, email, password_hash) VALUES (?, ?, ?, ?, ?) RETURNING id
+    `).get(user.id, user.name, user.username, user.email, digest)
+    if (!inserted) {
       res.status(409).json({ error: 'That email is already in use.' })
       return
     }

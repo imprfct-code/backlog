@@ -2,7 +2,7 @@ import { useContext, type ReactNode } from 'react'
 import { Select } from '@base-ui/react/select'
 import { Check, ChevronDown, WandSparkles } from 'lucide-react'
 import { automaticStatus, platforms, statuses, type Game, type Platform } from '../shared'
-import { DialogContainer, PlatformIcon } from './ui'
+import { DialogContainer, GameStatus, PlatformIcon } from './ui'
 import './dropdown.css'
 
 type Option = {
@@ -69,7 +69,7 @@ export function StatusSelect({game, ...props}: Props & {game?: Game}) {
   const options: Option[] = statuses.map(status => ({
     value: status,
     label: status,
-    icon: <span aria-hidden="true" className="status" data-status={status}/>,
+    icon: <GameStatus status={status} iconOnly/>,
   }))
   options.push({
     value: 'auto',

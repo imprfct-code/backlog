@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
 import { characters } from '../avatars.ts'
 import { validCover } from '../catalog.ts'
+import type { Database } from './database.ts'
 
 const avatarInput = z.union([
   z.strictObject({ image: z.string() }),
@@ -23,15 +23,15 @@ export function decodeImage(value: string, maxBytes = 256 * 1024) {
   return bytes
 }
 
-function gameCover(db: DatabaseSync, userId: string, gameId: string) {
-  const row = db.prepare("SELECT json_extract(game, '$.cover') AS cover FROM games WHERE user_id = ? AND id = ?")
+function gameCover(db: Database, userId: string, gameId: string) {
+  const row = db.prepare("SELECT json_extract(game, '$.cover') AS cover FROM visible_games WHERE user_id = ? AND id = ?")
     .get(userId, gameId)
   const cover = row?.cover
   if (typeof cover !== 'string' || !cover || !validCover(cover) || /\.svgz?(?:[?#]|$)/i.test(cover)) return null
   return cover
 }
 
-export function avatarFor(db: DatabaseSync, userId: string) {
+export function avatarFor(db: Database, userId: string) {
   const row = db.prepare('SELECT revision, preset, game_id FROM avatars WHERE user_id = ?').get(userId)
   if (!row) return null
   if (row.game_id) return gameCover(db, userId, row.game_id as string)
@@ -39,7 +39,7 @@ export function avatarFor(db: DatabaseSync, userId: string) {
   return '/api/avatar/' + row.revision
 }
 
-export function registerAvatars(app: Express, db: DatabaseSync, requireUser: RequestHandler) {
+export function registerAvatars(app: Express, db: Database, requireUser: RequestHandler) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS avatars (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

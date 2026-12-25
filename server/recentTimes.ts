@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import { JSONParser } from '@streamparser/json-node'
 import type { GameTimes } from '../shared.ts'
+import { normalizeTitle } from './times.ts'
 
 const dataset = 'https://github.com/leinstay/steamdb/releases/latest/download/steamdb.min.json.gz'
 const cache = 'data/recent-times.json'
@@ -12,10 +13,6 @@ let current = new Map<string, GameTimes>()
 let refreshAfter = 0
 let loading: Promise<void> | undefined
 let refreshing: Promise<void> | undefined
-
-export function normalizeTitle(title: string) {
-  return title.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
-}
 
 function minutes(hours: unknown) {
   if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0) return null
@@ -28,7 +25,7 @@ async function loadCache() {
   if (current.size) refreshAfter = mtimeMs + day
 }
 
-async function refresh() {
+export async function fetchRecentTimes() {
   const response = await fetch(dataset, { signal: AbortSignal.timeout(120_000) })
   if (!response.ok || !response.body) throw new Error('Catalog unavailable')
 
@@ -55,6 +52,11 @@ async function refresh() {
     }
   })
   if (!index.size) throw new Error('Missing game times')
+  return index
+}
+
+async function refresh() {
+  const index = await fetchRecentTimes()
   current = index
   refreshAfter = Date.now() + day
   const temp = `${cache}.${process.pid}.tmp`

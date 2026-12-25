@@ -1,5 +1,6 @@
 import { CircleUserRound, Dices, Hourglass } from 'lucide-react'
 import { Avatar } from './Avatar'
+import { ActiveMark } from './ui'
 import type { User } from '../shared'
 
 const pages = ['Discover', 'Library', 'Wishlist', 'Tier list', 'Statistics'] as const
@@ -17,11 +18,14 @@ export function TopBar({page, showPickers, user, navigate, open}: Props) {
   return (
     <header className="topbar">
       <button className="brand" onClick={() => navigate(user ? 'Library' : 'Discover')}>
-        <img src="/mark.svg" width={30} alt=""/>backlog
+        <span className="brand-stack"><img src="/mark.svg" width={34} alt=""/></span>backlog
       </button>
       <nav>
         {pages.map(name => <button key={name} aria-current={page === name ? 'page' : undefined}
-          onClick={() => navigate(name)}>{name}</button>)}
+          onClick={() => navigate(name)}>
+          {name}
+          {page === name && <ActiveMark group="primary-nav"/>}
+        </button>)}
       </nav>
       <div className="play-menu">
         {showPickers && <>

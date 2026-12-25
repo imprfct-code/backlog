@@ -1,9 +1,9 @@
-import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
 import { validCover } from '../catalog.ts'
 import type { Game } from '../shared.ts'
 import { sameGame, wishKeys, type Wish } from '../wishlist.ts'
+import type { Database, Statement } from './database.ts'
 import { requireUser } from './auth.ts'
 
 const wishInput = z.object({
@@ -14,13 +14,14 @@ const wishInput = z.object({
   release: z.string().trim().max(100).optional(),
 })
 
-const removals = new WeakMap<DatabaseSync, StatementSync>()
+const removals = new WeakMap<Database, Statement>()
 
-export function removeOwnedWish(db: DatabaseSync, userId: string, game: Game) {
-  removals.get(db)?.run({ userId, ...wishKeys(game) })
+export function removeOwnedWish(db: Database, userId: string, game: Game) {
+  const { appId, titleKey, cover } = wishKeys(game)
+  removals.get(db)?.run(userId, appId, titleKey, cover)
 }
 
-export function registerWishlist(app: Express, db: DatabaseSync) {
+export function registerWishlist(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS wishlist (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -37,17 +38,17 @@ export function registerWishlist(app: Express, db: DatabaseSync) {
   const owned = db.prepare('SELECT game FROM games WHERE user_id = ?')
   const add = db.prepare(`
     INSERT INTO wishlist (user_id, app_id, title_key, cover, wish)
-    VALUES ($userId, $appId, $titleKey, $cover, $wish)
+    VALUES (?, ?, ?, ?, ?)
   `)
   // Separate index lookups keep a bulk import from scanning every wish per game.
   const remove = db.prepare(`
     DELETE FROM wishlist WHERE rowid IN (
-      SELECT rowid FROM wishlist WHERE user_id = $userId AND app_id = $appId
+      SELECT rowid FROM wishlist WHERE user_id = ?1 AND app_id = ?2
       UNION ALL
-      SELECT rowid FROM wishlist WHERE user_id = $userId AND title_key = $titleKey
+      SELECT rowid FROM wishlist WHERE user_id = ?1 AND title_key = ?3
       UNION ALL
-      SELECT rowid FROM wishlist WHERE user_id = $userId AND cover = $cover
-    ) AND ($appId IS NULL OR app_id IS NULL OR app_id = $appId)
+      SELECT rowid FROM wishlist WHERE user_id = ?1 AND cover = ?4
+    ) AND (?2 IS NULL OR app_id IS NULL OR app_id = ?2)
   `)
   removals.set(db, remove)
 
@@ -66,22 +67,23 @@ export function registerWishlist(app: Express, db: DatabaseSync) {
       return
     }
     const userId = res.locals.user.id
-    const keys = { userId, ...wishKeys(data) }
+    const { appId, titleKey, cover } = wishKeys(data)
     if (req.method === 'DELETE') {
-      remove.run(keys)
+      remove.run(userId, appId, titleKey, cover)
       res.json({ wishlist: list(userId) })
       return
     }
 
     for (const row of owned.iterate(userId)) {
-      if (sameGame(data, JSON.parse(row.game as string))) {
-        res.status(409).json({ error: 'This game is already in your library.' })
+      const game: Game = JSON.parse(row.game as string)
+      if (sameGame(data, game)) {
+        res.status(409).json({ error: game.hidden ? 'Restore this game from Hidden first.' : 'This game is already in your library.' })
         return
       }
     }
     const wishlist = list(userId)
     if (!wishlist.some(item => sameGame(data, item))) {
-      add.run({ ...keys, wish: JSON.stringify(data) })
+      add.run(userId, appId, titleKey, cover, JSON.stringify(data))
       wishlist.unshift(data)
     }
     res.json({ wishlist })

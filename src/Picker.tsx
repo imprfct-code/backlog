@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { AnimatePresence, useReducedMotion } from 'motion/react'
+import * as motion from 'motion/react-m'
 import { Dices, ExternalLink, Minus, Pin, Play, Plus, RefreshCcw, Route } from 'lucide-react'
 import type { Game, GameTimes, PlayPlan } from '../shared'
 import { Deadline } from './Deadline'
@@ -30,9 +32,49 @@ const strategyOptions = Object.entries(strategies).map(([value, label]) => ({val
 const goalOptions = Object.entries(goals).map(([value, label]) => ({value, label}))
 type Goal = keyof typeof goals
 
-function draw(games: Game[], previous?: Game) {
-  const pool = games.filter(game => game.id !== previous?.id)
-  return pool[Math.floor(Math.random() * pool.length)]
+function deal(games: Game[], keep: Game[] = []) {
+  const cards = [...keep]
+  const pool = games.filter(game => !keep.some(card => card.id === game.id))
+  while (cards.length < 3 && pool.length) {
+    cards.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+  }
+  return cards
+}
+
+type Hand = { cards: Game[], turn: number, direction: number }
+
+function PickDeck({hand, reroll}: {hand: Hand, reroll?: (direction: number) => void}) {
+  const reduce = useReducedMotion()
+  return (
+    <div className="pick-deck" aria-hidden="true" title={reroll ? 'Swipe or drag to reroll' : undefined}>
+      <AnimatePresence custom={hand.direction}>
+        {hand.cards.map((game, index) => (
+          <motion.div className="small-cover" key={hand.turn + index} data-active={index === 0 && !!reroll}
+            style={{zIndex: -hand.turn - index}}
+            initial={reduce ? false : {opacity: 0, y: 10, rotate: 0, scale: .92}}
+            animate={{opacity: 1, y: index * 3, rotate: [0, -10, 10][index], scale: 1 - index * .03}}
+            transition={reduce ? {duration: 0} : {type: 'spring', stiffness: 410, damping: 28}}
+            variants={{discard: (direction: number) => reduce ? {opacity: 0} : {
+              x: direction * 180, y: -18, rotate: direction * 22, opacity: 0, pointerEvents: 'none',
+              transition: {duration: .24, ease: 'easeOut'},
+            }}}
+            exit="discard"
+            drag={index === 0 && reroll ? 'x' : false}
+            dragConstraints={{left: 0, right: 0}} dragElastic={reduce ? 0 : .65} dragMomentum={false}
+            whileDrag={reduce ? undefined : {scale: 1.04}}
+            onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+            onDragEnd={(event, {offset, velocity}) => {
+              if (event.type === 'pointercancel' || Math.abs(offset.x) <= Math.abs(offset.y)) return
+              if (Math.abs(offset.x) >= 40 || (Math.abs(offset.x) > 14 && Math.abs(velocity.x) > 500)) {
+                reroll?.(Math.sign(offset.x))
+              }
+            }}>
+            <Cover game={game}/>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  )
 }
 
 function Source({id, title}: {id: number, title: string}) {
@@ -45,7 +87,8 @@ function Source({id, title}: {id: number, title: string}) {
 
 export default function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
   const backlog = games.filter(game => game.status === 'Backlog')
-  const [pick, setPick] = useState(() => timed ? undefined : draw(backlog))
+  const [hand, setHand] = useState<Hand>(() => ({cards: timed ? [] : deal(backlog), turn: 0, direction: -1}))
+  const pick = hand.cards[0]
   const saved = timed ? plan : null
   const [planning, setPlanning] = useState(true)
   const [hours, setHours] = useState(saved ? String(Number((saved.budget / 60).toFixed(2))) : '10')
@@ -99,9 +142,13 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
     catch (err) { setError((err as Error).message); setBusy(false) }
   }
 
-  function choose(game?: Game) {
+  function choose(cards: Game[], direction = -1) {
     setError('')
-    setPick(game)
+    setHand({cards, turn: hand.turn + 1, direction})
+  }
+
+  function reroll(direction: number) {
+    choose(deal(options, hand.cards.slice(1)), direction)
   }
 
   function timeResults() {
@@ -138,13 +185,13 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
     </>
     return (
       <>
-        <button className="btn primary" onClick={() => choose(draw(options))}>
+        <button className="btn primary" onClick={() => choose(deal(options))}>
           <Dices size={17}/>Pick from {matches.length} {matches.length === 1 ? 'game' : 'games'}
         </button>
         <div className="time-matches">
           {matches.slice(0, visible).map(({game, minutes}) => (
             <div key={game.id} className="time-match">
-              <button onClick={() => choose(game)}>
+              <button onClick={() => choose(deal(options, [game]))}>
                 <span className="mini"><Cover game={game}/></span>
                 <span className="match-info">
                   <span className="game-title">{game.title}</span>
@@ -187,7 +234,7 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
                 <input id="hours-available" type="number" step="any" min="0" max="10000" inputMode="decimal"
                   required value={hours} onChange={event => setHours(event.target.value)}
                   onKeyDown={event => {
-                    if (event.key === 'Enter' && !planning && !invalid && !event.repeat && options.length) choose(draw(options))
+                    if (event.key === 'Enter' && !planning && !invalid && !event.repeat && options.length) choose(deal(options))
                   }}/>
                 <button aria-label="One hour more" disabled={Number(hours) >= 10000}
                   onClick={() => setHours(String(Number(hours) + 1))}><Plus size={16}/></button>
@@ -243,22 +290,23 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
   return (
     <div className="stack">
       <h2 id="dialog-title">{timed ? 'Fits your time' : 'Your random pick'}</h2>
-      <div className="pick" aria-live="polite">
-        <div className="small-cover" key={pick.id}><Cover game={pick}/></div>
-        <div>
-          <h3 title={pick.title}>{pick.title}</h3>
+      <div className="pick">
+        <PickDeck hand={hand} reroll={hand.cards.length > 1 && !busy ? reroll : undefined}/>
+        <div className="pick-info" aria-live="polite" aria-atomic="true">
+          <h3 title={pick.title} key={pick.id}>{pick.title}</h3>
           <p className="muted row"><PlatformIcon platform={pick.platform}/>{pick.platform}{pick.genre && <span>{pick.genre}</span>}</p>
-          {source && minutes !== null && minutes > 0 && <p className="row">
-            <span>{goals[goal]}<br/>About {duration(minutes)} {remaining ? 'left' : 'total'}</span>
+          {source && minutes !== null && minutes > 0 ? <p className="row">
+            <span>{goals[goal]}</span>
+            <span>~{duration(minutes)}{remaining && pick.minutes > 0 ? ' left' : ''}</span>
             <Source id={source.id} title={pick.title}/>
-          </p>}
-          <button className="link" onClick={() => edit(pick)}>Game details</button>
+          </p> : <p>{pick.minutes ? duration(pick.minutes) + ' played' : 'Unplayed'}</p>}
         </div>
+        <button className="link" onClick={() => edit(pick)}>Game details</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row pick-actions">
-        {options.length > 1 && <button className="btn" disabled={busy}
-          onClick={() => choose(draw(options, pick))}>
+        {hand.cards.length > 1 && <button className="btn" disabled={busy}
+          onClick={() => reroll(-1)}>
           <RefreshCcw size={15}/> Reroll
         </button>}
         <button className="btn primary wide" disabled={busy} onClick={async () => {
@@ -267,7 +315,7 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
           catch (err) { setError((err as Error).message); setBusy(false) }
         }}><Play size={15}/>{pick.status === 'Playing' ? 'Keep playing' : 'Mark as playing'}</button>
       </div>
-      {timed && <button className="link" disabled={busy} onClick={() => choose()}>Back to matches</button>}
+      {timed && <button className="link" disabled={busy} onClick={() => choose([])}>Back to matches</button>}
     </div>
   )
 }

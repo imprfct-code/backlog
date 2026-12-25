@@ -1,12 +1,13 @@
+import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, Heart, NotebookPen, Star, Trophy,
-  Plus, Search, SlidersHorizontal, SquareCheck, Trash2, X,
+  ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
+  Plus, Search, SlidersHorizontal, SquareCheck, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration } from './games'
 import type { LibraryQuery } from './navigation'
-import { ActiveMark, Cover, GameStatus, PlatformIcon } from './ui'
+import { ActiveMark, Cover, FavoriteHeart, GameStatus, PlatformIcon, tiltCover } from './ui'
 import { Board } from './Board'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import './library.css'
@@ -19,7 +20,9 @@ type Props = {
   times: Record<string, GameTimes>
   add: () => void
   edit: (game: Game) => void
-  remove: (games: Game[]) => void
+  hide: (games: Game[]) => Promise<void>
+  showHidden: () => void
+  hiddenCount: number
   toggleFavorite: (game: Game) => void
   setStatuses: (ids: string[], choice: Choice) => Promise<void>
 }
@@ -32,7 +35,7 @@ const sortOptions = [
   {value: 'last-played', label: 'Last played'},
 ]
 
-export function Library({ query, games, times, add, edit, remove, toggleFavorite, setStatuses, importGames }: Props) {
+export function Library({ query, games, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames }: Props) {
   const {params, update} = query
   const scope = statuses.find(status => status.toLowerCase() === params.get('status')?.toLowerCase()) ?? 'All'
   const favorites = params.get('favorites') === '1'
@@ -61,9 +64,10 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
     value, label: value === 'All' ? 'All games' : value,
     hint: String(value === 'All' ? matches.length : matches.filter(game => game.status === value).length),
   }))
+  const storyTime = (game: Game) => game.status === 'Continuous' ? undefined : times[game.title]?.main
   if (order.value === 'title') visible.sort((a,b) => a.title.localeCompare(b.title))
   if (order.value === 'playtime') visible.sort((a,b) => b.minutes - a.minutes)
-  if (order.value === 'shortest') visible.sort((a,b) => (times[a.title]?.main ?? Infinity) - (times[b.title]?.main ?? Infinity))
+  if (order.value === 'shortest') visible.sort((a,b) => (storyTime(a) ?? Infinity) - (storyTime(b) ?? Infinity))
   if (order.value === 'last-played') visible.sort((a,b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
 
   useEffect(() => {
@@ -98,17 +102,21 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
     return () => document.removeEventListener('keydown', keydown)
   }, [selection, update, cancelSelection])
 
-  async function change(ids: string[], choice: Choice) {
+  async function apply(action: () => Promise<void>) {
     setBusy(true)
     setError('')
     try {
-      await setStatuses(ids, choice)
+      await action()
       if (selection) cancelSelection()
     } catch (error) {
       setError((error as Error).message)
     } finally {
       setBusy(false)
     }
+  }
+
+  function change(ids: string[], choice: Choice) {
+    return apply(() => setStatuses(ids, choice))
   }
 
   function setScope(scope: string) {
@@ -123,17 +131,17 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
     setSelection(next)
   }
 
-  function renderGame(game: Game) {
-    const estimate = times[game.title]?.main
+  function renderGame(game: Game, index: number) {
+    const estimate = storyTime(game)
     const played = game.minutes > 0
     const left = estimate && played && !['Beaten', 'Dropped'].includes(game.status)
       ? estimate - game.minutes : 0
     const selected = selection?.has(game.id)
     return (
-      <article key={game.id} className="game" data-selected={selected}>
+      <motion.article layout="position" layoutDependency={index} key={game.id} className="game" data-selected={selected}>
         <button className="game-open" aria-label={(selection ? 'Select ' : 'Edit ') + game.title}
           aria-pressed={selected} onClick={() => choose(game)}>
-          <span className="poster"><Cover game={game}/></span>
+          <span className="poster" onPointerMove={board ? undefined : tiltCover}><Cover game={game}/></span>
           <span className="title-line">
             <span className="game-title" title={game.title}>{game.title}</span>
             <span className="platform">
@@ -145,7 +153,7 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           {selection && <span className="checkmark">{selected && <Check size={15}/>}</span>}
         </button>
         {!board && <div className="game-progress">
-          <span className="time" title={played ? 'Time played' : 'Main story on HowLongToBeat'}>
+          <span className="time" title={played ? 'Time played' : estimate ? 'Main story on HowLongToBeat' : undefined}>
             <Clock3 size={14}/>{played ? duration(game.minutes) + ' played' : estimate ? duration(estimate) + ' story' : 'Unplayed'}
           </span>
           {left > 0 && !game.total && <span className="time-left">~{duration(left < 60 ? left : Math.round(left / 60) * 60)} left</span>}
@@ -166,11 +174,11 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           </StatusSelect>}
         {!selection && <button className="favorite" aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
           onClick={() => toggleFavorite(game)}>
-          <Heart size={17} fill={game.favorite ? 'currentColor' : 'none'}/>
+          <FavoriteHeart active={game.favorite}/>
         </button>}
-        {board && !selection && <button className="remove-game" aria-label={'Remove ' + game.title + ' from library'}
-          title="Remove from library" disabled={busy} onClick={() => remove([game])}><Trash2 size={15}/></button>}
-      </article>
+        {board && !selection && <button className="hide-game" aria-label={'Hide ' + game.title}
+          title="Hide game" disabled={busy} onClick={() => apply(() => hide([game]))}><EyeOff size={16}/></button>}
+      </motion.article>
     )
   }
 
@@ -202,6 +210,9 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
             <Dropdown label="Genre" value={genre} onChange={genre => update({genre})}
               options={[{value: '', label: 'All genres'}, ...genres.map(value => ({value, label: value}))]}/>
             <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: ''})}>Reset</button>
+            {hiddenCount > 0 && <button className="tool" onClick={showHidden}>
+              <EyeOff size={16}/>Hidden games <span>{hiddenCount}</span>
+            </button>}
             {!selection && <button className="tool" disabled={!visible.length || busy}
               onClick={() => {setFilters(false); setSelection(new Set())}}>
               <SquareCheck size={16}/>Select games
@@ -228,9 +239,9 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           <button autoFocus onClick={() => setSelection(new Set(visible.map(game => game.id)))}>Select all {visible.length}</button>
           <StatusSelect label="Set status for selected games" disabled={!selection.size || busy} value=""
             onChange={value => change([...selection], value as Choice)}>Set status</StatusSelect>
-          <button className="btn danger" aria-label="Remove selected games" disabled={!selection.size || busy}
-            onClick={() => remove(games.filter(game => selection.has(game.id)))}>
-            <Trash2 size={14}/>Remove
+          <button className="btn" aria-label="Hide selected games" disabled={!selection.size || busy}
+            onClick={() => apply(() => hide(games.filter(game => selection.has(game.id))))}>
+            <EyeOff size={15}/>Hide
           </button>
           <button className="icon-btn" aria-label="Cancel selection" title="Cancel selection"
             onClick={cancelSelection}><X size={16}/></button>
@@ -242,12 +253,14 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           {games.length ? <><h3>No matching games</h3><button className="link" onClick={() => {
             update({q: '', platform: '', genre: '', status: '', favorites: ''})
           }}>Clear filters</button></> :
+            hiddenCount ? <><h3>All your games are hidden</h3>
+              <button className="link" onClick={showHidden}>View hidden games</button></> :
             <><h3>Your library is empty</h3><p>Import your games from Steam or PlayStation, or add one to start.</p>
               <button className="btn primary" onClick={add}><Plus size={16}/>Add your first game</button></>}
         </div>
       )}
       {items.length > 0 && (board ?
-        <Board games={visible} renderGame={renderGame} selecting={!!selection} change={change}/> :
+        <Board games={visible} scope={scope} renderGame={renderGame} selecting={!!selection} change={change}/> :
         <div className="shelf">{items.map(renderGame)}</div>)}
       {!board && visible.length > shown &&
         <button className="btn more" onClick={() => setShown(shown + 120)}>Show more games</button>}
@@ -257,6 +270,7 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
 
 export function Stats({ games }: {games: Game[]}) {
   const played = games.reduce((sum, game) => sum + game.minutes, 0)
+  const finite = games.filter(game => game.status !== 'Continuous').length
   const beaten = games.filter(game => game.status === 'Beaten').length
   const top = games.filter(game => game.minutes).sort((a,b) => b.minutes - a.minutes).slice(0, 8)
   return (
@@ -264,7 +278,7 @@ export function Stats({ games }: {games: Game[]}) {
       <div className="summary">
         <p><strong>{games.length}</strong>Games</p>
         <p><strong>{duration(played)}</strong>Time played</p>
-        <p><strong>{Math.round(beaten * 100 / (games.length || 1))}%</strong>Beaten</p>
+        <p><strong>{Math.round(beaten * 100 / (finite || 1))}%</strong>Beaten</p>
         <p><strong>{games.reduce((sum,g) => sum + (g.earned ?? 0), 0)}</strong>Achievements & trophies</p>
       </div>
       <div className="charts">

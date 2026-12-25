@@ -18,7 +18,7 @@ export type LibraryQuery = {
   update: (changes: Partial<Record<LibraryKey, string>>) => void
 }
 
-const panels = ['account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'samples'] as const
+const panels = ['account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'hidden', 'samples'] as const
 type Dialog = typeof panels[number] | Game | {entry: GameInput}
 
 function readDialog(url: URL, games: Game[], plan: PlayPlan | null): Dialog | undefined {

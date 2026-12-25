@@ -106,10 +106,57 @@ dialog:has(.time-picker) { width: min(760px, calc(100% - 26px)); }
 .parallel-setting .pick-mode button { min-width: 36px; min-height: 31px; }
 .time-credit { flex-wrap: wrap; }
 .plan-usage span { transition: width .22s var(--settle); }
-.pick > .small-cover { animation: appear .16s var(--settle); }
-.pick h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.pick .muted { white-space: nowrap; min-width: 0; }
-.pick .muted span { overflow: hidden; text-overflow: ellipsis; }
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+.pick-deck {
+  display: grid;
+  grid-template-columns: clamp(90px, min(40vw, 21dvh), 158px);
+  justify-content: center;
+  width: 100%;
+  padding-block: 14px 20px;
+  isolation: isolate;
+  overflow: clip;
+}
+.pick-deck .small-cover {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  transform-origin: 50% 82%;
+  border-radius: 5px 9px 9px 5px;
+  box-shadow: -2px 0 #71637b, -4px 1px #36283e, 0 6px 13px #09051199;
+  pointer-events: none;
+}
+.pick-deck .small-cover::after { background: linear-gradient(95deg, #130d1c44, #fff2 4px, transparent 8px); }
+.pick-deck .small-cover[data-active=true] { cursor: grab; pointer-events: auto; }
+.pick-deck .small-cover:active { cursor: grabbing; }
+.pick-deck .small-cover > * { pointer-events: none; }
+.pick-info {
+  display: grid;
+  grid-template: 2.32em 24px 40px / minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  font-size: clamp(18px, 5vw, 22px);
+}
+.pick-info h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: inherit;
+  line-height: 1.16;
+  overflow: hidden;
+  animation: appear .2s;
+}
+.pick-info p { max-width: 100%; gap: 7px; font-size: 14px; }
+.pick-info .muted { white-space: nowrap; min-width: 0; font-size: 13px; }
+.pick-info .muted span { overflow: hidden; text-overflow: ellipsis; }
+.pick-info .time-source { flex-basis: 24px; }
+.pick-actions button:first-child:hover svg.lucide-refresh-ccw { rotate: -90deg; }
+.pick-actions .lucide-refresh-ccw { transition: rotate .28s var(--settle); }
 @media (min-width: 700px) {
   .time-controls { gap: 12px; }
   .time-results .plan-steps { max-height: min(395px, 52dvh); }

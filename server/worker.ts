@@ -1,0 +1,61 @@
+import { handleAsNodeRequest } from 'cloudflare:node'
+import { DurableObject } from 'cloudflare:workers'
+import { createApp } from './app.ts'
+import { cloudDatabase } from './database.ts'
+import { assetTimes } from './times.ts'
+
+interface Env {
+  ASSETS: Fetcher
+  BACKLOG: DurableObjectNamespace<Backlog>
+  APP_ORIGIN?: string
+}
+
+export class Backlog extends DurableObject<Env> {
+  private readonly port: number
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    const app = createApp({
+      db: cloudDatabase(ctx.storage),
+      loadTimes: assetTimes(env.ASSETS),
+      origins: env.APP_ORIGIN ? [new URL(env.APP_ORIGIN).origin] : undefined,
+      trustProxy: true,
+    })
+    const address = app.listen(0).address()
+    if (!address || typeof address === 'string') throw new Error('Could not start the API')
+    this.port = address.port
+  }
+
+  fetch(request: Request) {
+    return handleAsNodeRequest(this.port, request)
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
+      return new Response('Not found', { status: 404 })
+    }
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      url.protocol = 'https:'
+      return Response.redirect(url.href, 308)
+    }
+
+    // Express trusts one proxy. Only forward values supplied by the edge.
+    const headers = new Headers(request.headers)
+    headers.delete('forwarded')
+    headers.delete('x-forwarded-host')
+    headers.set('host', url.host)
+    headers.set('x-forwarded-proto', url.protocol.slice(0, -1))
+    headers.set('x-forwarded-for', headers.get('cf-connecting-ip') ?? '127.0.0.1')
+    try {
+      return await env.BACKLOG.getByName('app').fetch(new Request(request, { headers }))
+    } catch {
+      return Response.json({ error: 'Backlog is temporarily unavailable. Try again later.' }, {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
+  },
+} satisfies ExportedHandler<Env>
