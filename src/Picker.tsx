@@ -1,13 +1,19 @@
 import { useState } from 'react'
-import { Dices, ExternalLink, Play, RefreshCcw } from 'lucide-react'
-import type { Game, GameTimes } from '../shared'
+import { Dices, ExternalLink, Minus, Pin, Play, Plus, RefreshCcw, Route } from 'lucide-react'
+import type { Game, GameTimes, PlayPlan } from '../shared'
+import { Deadline } from './Deadline'
+import { buildSteps, localDate } from './plan'
+import { goals, PlanSteps, strategies } from './PlayPlan'
+import { Dropdown } from './Dropdown'
 import { duration } from './games'
-import { Cover, PlatformIcon } from './ui'
+import { ActiveMark, Cover, PlatformIcon } from './ui'
 import './picker.css'
 
 type Props = {
   games: Game[]
   timed: boolean
+  plan: PlayPlan | null
+  pin: (plan: PlayPlan) => Promise<void>
   times: Record<string, GameTimes> | null | undefined
   retryTimes: () => void
   start: (game: Game) => Promise<void>
@@ -15,17 +21,18 @@ type Props = {
   add: () => void
 }
 
-const goals = { main: 'Main Story', extra: 'Main + Extras', complete: 'Completionist' }
+function nextWeek() {
+  const date = new Date()
+  date.setDate(date.getDate() + 7)
+  return localDate(date)
+}
+const strategyOptions = Object.entries(strategies).map(([value, label]) => ({value, label}))
+const goalOptions = Object.entries(goals).map(([value, label]) => ({value, label}))
 type Goal = keyof typeof goals
 
 function draw(games: Game[], previous?: Game) {
   const pool = games.filter(game => game.id !== previous?.id)
-  const deck = previous ? [previous] : []
-  while (pool.length && deck.length < 4) {
-    const index = Math.floor(Math.random() * pool.length)
-    deck.unshift(...pool.splice(index, 1))
-  }
-  return deck
+  return pool[Math.floor(Math.random() * pool.length)]
 }
 
 function Source({id, title}: {id: number, title: string}) {
@@ -36,14 +43,19 @@ function Source({id, title}: {id: number, title: string}) {
   )
 }
 
-export function Picker({games, timed, times, retryTimes, start, edit, add}: Props) {
+export function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
   const backlog = games.filter(game => game.status === 'Backlog')
-  const [deck, setDeck] = useState(() => timed ? [] : draw(backlog))
-  const pick = deck[0]
-  const [hours, setHours] = useState('5')
-  const [goal, setGoal] = useState<Goal>('main')
-  const [includeStarted, setIncludeStarted] = useState(true)
-  const [remaining, setRemaining] = useState(true)
+  const [pick, setPick] = useState(() => timed ? undefined : draw(backlog))
+  const saved = timed ? plan : null
+  const [planning, setPlanning] = useState(true)
+  const [hours, setHours] = useState(saved ? String(Number((saved.budget / 60).toFixed(2))) : '10')
+  const [deadline, setDeadline] = useState(() => saved && saved.deadline >= localDate() ? saved.deadline : nextWeek())
+  const [strategy, setStrategy] = useState<PlayPlan['strategy']>(saved?.strategy ?? 'balanced')
+  const [parallel, setParallel] = useState<PlayPlan['parallel']>(saved?.parallel ?? 3)
+  const [goal, setGoal] = useState<Goal>(saved?.goal ?? 'main')
+  const [includeStarted, setIncludeStarted] = useState(saved?.includeStarted ?? true)
+  const [remaining, setRemaining] = useState(saved?.remaining ?? true)
+  const [skipped, setSkipped] = useState<string[]>([])
   const [visible, setVisible] = useState(40)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -56,7 +68,11 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
   const pool = includeStarted
     ? games.filter(game => ['Playing', 'Paused', 'Backlog'].includes(game.status))
     : backlog.filter(game => !game.minutes)
-  const limit = Number(hours) * 60
+  const limit = Math.round(Number(hours) * 60)
+  const today = localDate()
+  const days = (Date.parse(deadline) - Date.parse(today)) / 86_400_000 + 1
+  const invalid = !Number.isFinite(limit) || limit < 1 || limit > 600000
+  const tooShort = planning && limit > days * 1440
   const matches: {game: Game, minutes: number}[] = []
   let missing = 0
   let pastEstimate = false
@@ -70,10 +86,22 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
     matches.sort((a, b) => a.minutes - b.minutes)
   }
   const options = timed ? matches.map(match => match.game) : backlog
+  const steps = timed && planning && !invalid && !tooShort
+    ? buildSteps(matches.filter(({game}) => !skipped.includes(game.id)), limit, strategy)
+    : []
+  const draft = { start: today, deadline, goal, strategy, parallel, remaining, includeStarted, steps, budget: limit }
+  const used = steps.reduce((sum, step) => sum + step.minutes, 0)
 
-  function choose(cards: Game[]) {
+  async function savePlan() {
+    setBusy(true)
     setError('')
-    setDeck(cards)
+    try { await pin(draft) }
+    catch (err) { setError((err as Error).message); setBusy(false) }
+  }
+
+  function choose(game?: Game) {
+    setError('')
+    setPick(game)
   }
 
   function timeResults() {
@@ -82,19 +110,45 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
     if (times === null) return (
       <p role="alert" className="error">Couldn’t load HowLongToBeat estimates. <button className="link" onClick={retryTimes}>Try again</button></p>
     )
+    if (invalid) return <p className="muted" role="alert">Enter between one minute and 10,000 hours.</p>
+    if (tooShort) return <p className="muted" role="alert">Choose a later date or reduce the hours to fit {days === 1 ? 'one day' : days + ' days'}.</p>
+    const source = <p className="muted time-credit">HowLongToBeat estimates{missing > 0 && <span>{missing} unavailable</span>}</p>
+    if (!matches.length) return <>
+      <p>No games fit yet.</p>
+      <p className="muted">{pastEstimate ? 'Turn off “Subtract time played” to include games past their estimate.' :
+        'Try more hours, a different goal or include games in progress.'}</p>
+      {source}
+    </>
+    if (planning) return <>
+      <div className="row plan-total">
+        <h3>{steps.length} {steps.length === 1 ? 'game' : 'games'}</h3>
+        <span className="push">{duration(used)} of {duration(limit)}</span>
+      </div>
+      <div className="plan-usage" aria-hidden="true">
+        {steps.map(step => <span key={step.id} style={{width: (step.minutes / limit * 100) + '%'}}/>)}
+      </div>
+      {steps.length > 0 ? <PlanSteps games={games} plan={draft} skip={game => setSkipped([...skipped, game.id])}/> :
+        <p className="muted">You skipped all matching games.</p>}
+      {!!skipped.length && <button className="link" onClick={() => setSkipped([])}>Restore skipped games ({skipped.length})</button>}
+      {source}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn primary" disabled={busy || !steps.length} onClick={savePlan}>
+        <Pin size={16}/>{saved ? 'Replace pinned plan' : 'Pin to library'}
+      </button>
+    </>
     return (
       <>
-        <button className="btn primary" disabled={!matches.length} onClick={() => choose(draw(options))}>
-          <Dices size={17}/>{matches.length ? 'Pick from ' + matches.length + (matches.length === 1 ? ' game' : ' games') : 'No games fit this time'}
+        <button className="btn primary" onClick={() => choose(draw(options))}>
+          <Dices size={17}/>Pick from {matches.length} {matches.length === 1 ? 'game' : 'games'}
         </button>
-        {matches.length > 0 && <div className="time-matches">
+        <div className="time-matches">
           {matches.slice(0, visible).map(({game, minutes}) => (
             <div key={game.id} className="time-match">
-              <button onClick={() => choose([game])}>
+              <button onClick={() => choose(game)}>
                 <span className="mini"><Cover game={game}/></span>
                 <span className="match-info">
                   <span className="game-title">{game.title}</span>
-                  <span className="muted">{game.platform}{game.minutes > 0 && ' · ' + duration(game.minutes) + ' played'}</span>
+                  <span className="muted">{game.minutes > 0 ? duration(game.minutes) + ' played' : game.platform}</span>
                 </span>
                 <span className="time">{duration(minutes)}</span>
               </button>
@@ -102,40 +156,76 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
             </div>
           ))}
           {matches.length > visible && <button className="btn wide" onClick={() => setVisible(visible + 40)}>Show more</button>}
-        </div>}
-        <p className="muted">HowLongToBeat estimates. Some games have no times yet.
-          {remaining && ' Time left accounts for time played.'}
-          {missing > 0 && ' ' + missing + (missing === 1 ? ' game has' : ' games have') + ' no estimate for this goal.'}
-          {pastEstimate && ' Games past their estimate only appear under Full length.'}</p>
+        </div>
+        {source}
       </>
     )
   }
 
   if (!pick && timed) {
     return (
-      <div className="stack time-picker">
+      <div className="time-picker">
         <h2 id="dialog-title">Pick by time</h2>
-        <div className="pair">
-          <label className="field">Hours available
-            <input type="number" step="any" min="0" required value={hours} onChange={e => setHours(e.target.value)}/>
-          </label>
-          <label className="field">Goal
-            <select value={goal} onChange={e => setGoal(e.target.value as Goal)}>
-              {Object.entries(goals).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-            </select>
-          </label>
+        <div className="timed-content">
+          <div className="time-controls">
+            <div className="pick-mode" role="group" aria-label="Pick mode">
+              <button aria-pressed={planning} onClick={() => setPlanning(true)}>
+                {planning && <ActiveMark group="pick-mode"/>}<Route size={16}/>Plan a route
+              </button>
+              <button aria-pressed={!planning} onClick={() => setPlanning(false)}>
+                {!planning && <ActiveMark group="pick-mode"/>}<Dices size={16}/>One game
+              </button>
+            </div>
+            {planning && <div className="field">Finish by
+              <Deadline value={deadline} onChange={setDeadline}/>
+            </div>}
+            <div className="field">
+              <label htmlFor="hours-available">{planning ? 'Total hours available' : 'Hours available'}</label>
+              <div className="hour-stepper">
+                <button aria-label="One hour less" disabled={Number(hours) <= 1}
+                  onClick={() => setHours(String(Number(hours) - 1))}><Minus size={16}/></button>
+                <input id="hours-available" type="number" step="any" min="0" max="10000" inputMode="decimal"
+                  required value={hours} onChange={event => setHours(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !planning && !invalid && !event.repeat && options.length) choose(draw(options))
+                  }}/>
+                <button aria-label="One hour more" disabled={Number(hours) >= 10000}
+                  onClick={() => setHours(String(Number(hours) + 1))}><Plus size={16}/></button>
+              </div>
+              <div className="presets" role="group" aria-label="Hours available">
+                {[2,5,10,20,40].map(h => <button key={h} aria-pressed={h === Number(hours)}
+                  onClick={() => setHours(String(h))}>{h}h</button>)}
+              </div>
+            </div>
+            <div className="field">Goal
+              <Dropdown label="Goal" value={goal} options={goalOptions} onChange={value => setGoal(value as Goal)}/>
+            </div>
+            {planning && <>
+              <div className="field">Priority
+                <Dropdown label="Priority" value={strategy} options={strategyOptions}
+                  onChange={value => setStrategy(value as PlayPlan['strategy'])}/>
+              </div>
+              <div className="parallel-setting">
+                Games at once
+                <div role="group" aria-label="Games at once" className="pick-mode">
+                  {([1, 2, 3] as const).map(count =>
+                    <button key={count} aria-pressed={count === parallel} onClick={() => setParallel(count)}>
+                      {count === parallel && <ActiveMark group="parallel-count"/>}{count}
+                    </button>)}
+                </div>
+              </div>
+            </>}
+            <label className="picker-toggle">
+              <input type="checkbox" checked={includeStarted} onChange={event => setIncludeStarted(event.target.checked)}/>
+              Include games in progress
+            </label>
+            <label className="picker-toggle">
+              <input type="checkbox" checked={remaining} onChange={event => setRemaining(event.target.checked)}/>
+              Subtract time played
+            </label>
+          </div>
+          <div className="time-results">{timeResults()}</div>
         </div>
-        <div className="presets">
-          {[2,5,10,20,40].map(h => <button key={h} className="btn" aria-pressed={h === Number(hours)}
-            onClick={() => setHours(String(h))}>{h}h</button>)}
-        </div>
-        <div className="pair">
-          <button className="btn" aria-pressed={remaining} onClick={() => setRemaining(true)}>Time left</button>
-          <button className="btn" aria-pressed={!remaining} onClick={() => setRemaining(false)}>Full length</button>
-        </div>
-        <label className="row"><input type="checkbox" checked={includeStarted}
-          onChange={e => setIncludeStarted(e.target.checked)}/>Include games in progress</label>
-        {timeResults()}
       </div>
     )
   }
@@ -151,15 +241,13 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
   const minutes = estimate(pick)
   const source = times?.[pick.title]
   return (
-    <div className="stack" key={pick.id}>
+    <div className="stack">
       <h2 id="dialog-title">{timed ? 'Fits your time' : 'Your random pick'}</h2>
-      <div className={deck.length > 1 ? 'pick drawing' : 'pick'} aria-live="polite">
-        <div className="pick-deck" aria-hidden="true">
-          {deck.map(game => <div className="small-cover" key={game.id}><Cover game={game}/></div>)}
-        </div>
+      <div className="pick" aria-live="polite">
+        <div className="small-cover" key={pick.id}><Cover game={pick}/></div>
         <div>
-          <h3>{pick.title}</h3>
-          <p className="muted row"><PlatformIcon platform={pick.platform}/>{pick.platform}{pick.genre && ' · ' + pick.genre}</p>
+          <h3 title={pick.title}>{pick.title}</h3>
+          <p className="muted row"><PlatformIcon platform={pick.platform}/>{pick.platform}{pick.genre && <span>{pick.genre}</span>}</p>
           {source && minutes !== null && minutes > 0 && <p className="row">
             <span>{goals[goal]}<br/>About {duration(minutes)} {remaining ? 'left' : 'total'}</span>
             <Source id={source.id} title={pick.title}/>
@@ -179,7 +267,7 @@ export function Picker({games, timed, times, retryTimes, start, edit, add}: Prop
           catch (err) { setError((err as Error).message); setBusy(false) }
         }}><Play size={15}/>{pick.status === 'Playing' ? 'Keep playing' : 'Mark as playing'}</button>
       </div>
-      {timed && <button className="link" disabled={busy} onClick={() => choose([])}>Back to matches</button>}
+      {timed && <button className="link" disabled={busy} onClick={() => choose()}>Back to matches</button>}
     </div>
   )
 }

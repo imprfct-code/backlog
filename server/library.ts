@@ -3,20 +3,13 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Express } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
-import { catalog, catalogId } from '../catalog.ts'
+import { catalog, catalogId, validCover } from '../catalog.ts'
 import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
 import { requireUser } from './auth.ts'
+import { readPlan } from './plan.ts'
 import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
 import { fetchSteam, parseSteam } from './steam.ts'
 import { removeFromTiers } from './tiers.ts'
-
-function validCover(value: string) {
-  if (!value || catalog.some(game => game.cover === value)) return true
-  if (!URL.canParse(value)) return false
-  const url = new URL(value)
-  return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-    /\.(steamstatic\.com|playstation\.com|playstation\.net|sonyentertainmentnetwork\.com)$/.test(url.hostname)
-}
 
 const reviewInput = z.strictObject({
   text: z.string().trim().min(1).max(4000),
@@ -81,6 +74,7 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
     favorite: false,
     notes: '',
     ...previous,
+    detached: undefined,
     externalId: playHistoryOnly ? previous?.externalId ?? item.externalId : item.externalId,
     psnPlayId: item.psnPlayId ?? previous?.psnPlayId,
     psnPlatform: item.psnPlatform ?? previous?.psnPlatform,
@@ -173,8 +167,11 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
   })
 
   app.get('/api/games', requireUser, (_req, res) => {
-    const hidden = exclusions.all(res.locals.user.id, 'Catalog').map(row => Number(row.external_id))
-    res.json({ games: list(res.locals.user.id), hidden })
+    const userId = res.locals.user.id
+    const games = list(userId)
+    const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
+    const tier = db.prepare('SELECT share_id FROM tier_shares WHERE user_id = ?').get(userId)
+    res.json({ games, hidden, plan: readPlan(db, userId, games), shareId: tier?.share_id ?? null })
   })
 
   app.post('/api/games', requireUser, (req, res) => {
@@ -236,8 +233,14 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       return
     }
     if (previous.externalId && data.platform && data.platform !== previous.platform) {
-      res.status(400).json({ error: 'Imported games must stay on their original platform.' })
-      return
+      if (!previous.detached) {
+        res.status(400).json({ error: 'Disconnect the import before changing platforms.' })
+        return
+      }
+      delete previous.externalId
+      delete previous.psnPlayId
+      delete previous.psnPlatform
+      delete previous.detached
     }
     const game = resolveStatus({
       ...previous,
@@ -292,6 +295,12 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
 
   const profiles = db.prepare('SELECT platform, profile FROM import_profiles WHERE user_id = ? AND profile IS NOT NULL')
   const disconnect = db.prepare('DELETE FROM import_profiles WHERE user_id = ? AND platform = ?')
+  // Keep game IDs for time estimates, deduplication and future import exclusions.
+  const detach = db.prepare(`
+    UPDATE games SET game = json_set(game, '$.detached', json('true'))
+    WHERE user_id = ? AND json_extract(game, '$.platform') = ?
+      AND json_extract(game, '$.externalId') IS NOT NULL
+  `)
   // A disconnect or newer sync invalidates the request while it waits for the provider.
   const startSync = db.prepare(`
     INSERT INTO import_profiles (user_id, platform, sync_id) VALUES (?, ?, ?)
@@ -316,7 +325,10 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Select Steam or PSN.' })
       return
     }
-    disconnect.run(res.locals.user.id, data)
+    transaction(() => {
+      disconnect.run(res.locals.user.id, data)
+      detach.run(res.locals.user.id, data)
+    })
     res.sendStatus(204)
   })
 

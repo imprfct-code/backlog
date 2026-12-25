@@ -31,7 +31,7 @@
   padding: 13px 5px;
   font-size: 14px;
 }
-.board-heading > :last-child { font: 14px Pixel, monospace; color: var(--muted); }
+.board-heading > :last-child { font-size: 13px; font-weight: 500; color: var(--muted); }
 .board-empty {
   padding: 32px 0;
   border: 1px dashed #363639;
@@ -60,7 +60,7 @@
 .board-card[draggable=true] .game-open:active { cursor: grabbing; }
 .board-card .poster { flex: 0 0 48px; border-radius: 4px; pointer-events: none; }
 .board-card .placeholder { font-size: 0; padding: 0; gap: 0; }
-.board-card .title-line { flex: 1; min-width: 0; margin-top: 2px; align-items: start; }
+.board-card .title-line { flex: 1; gap: 7px; justify-content: space-between; min-width: 0; margin-top: 2px; align-items: start; }
 .board-card .game-title {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -73,10 +73,11 @@
 .board-card .platform { margin-top: 2px; }
 .board-card .quick-status .status { font-size: 0; gap: 0; }
 .board-card .time { grid-area: 2 / 1; padding-left: 58px; pointer-events: none; font-size: 11px; }
-.board-card .quick-status { grid-area: 2 / 2; width: 26px; justify-content: center; }
-.board-card :is(.favorite, .remove-game) { position: relative; inset: auto; opacity: 1; background: none; }
+.board-card .game .quick-status { grid-area: 2 / 2; width: 26px; height: 26px; padding: 0; gap: 2px; background: none; justify-content: center; }
+.board-card :is(.favorite, .remove-game) { width: 26px; height: 26px; background: none; }
 .board-card .favorite { grid-area: 2 / 3; }
 .board-card .remove-game { grid-area: 2 / 4; }
 .board-card .checkmark { left: 14px; top: 14px; }
 .board-card :is(.favorite, .remove-game):not([aria-pressed=true], :hover) { color: var(--muted); }
 .board-card :is(.favorite, .remove-game, .quick-status):hover { color: var(--rose); background: #ffffff0d; }
+.board-card .game > .status { display: none; }

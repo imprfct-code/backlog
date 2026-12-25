@@ -1,5 +1,13 @@
 import type { CatalogGame, GameInput } from './shared.ts'
 
+export function validCover(value: string) {
+  if (!value || catalog.some(game => game.cover === value)) return true
+  if (!URL.canParse(value)) return false
+  const url = new URL(value)
+  return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+    /\.(steamstatic\.com|playstation\.com|playstation\.net|sonyentertainmentnetwork\.com)$/.test(url.hostname)
+}
+
 function game(appId: number, title: string, hours: number, genre: string): CatalogGame {
   return { appId, title, hours, genre, cover: `/covers/${appId}.webp` }
 }

@@ -1,0 +1,94 @@
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ffb6a0;
+  color: #401d3c;
+  font-size: 17px;
+  font-weight: 690;
+  text-shadow: none;
+}
+.avatar img, .avatar-options img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-edit { display: flex; align-items: center; gap: 9px; width: fit-content; color: var(--rose); font-size: 14px; }
+.avatar-edit .avatar { width: 56px; height: 56px; border-radius: 15px; margin-right: 6px; font-size: 24px; }
+.avatar-edit:hover .avatar { filter: brightness(1.15); }
+dialog:has(> .dialog-body > .avatar-picker .avatar-gallery) { width: min(738px, calc(100% - 24px)); }
+.avatar-picker { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.avatar-picker[data-dragging=true]::after {
+  content: "Drop your photo here";
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #211a2af5;
+  color: var(--rose);
+  font-size: 20px;
+  font-weight: 650;
+  pointer-events: none;
+}
+.avatar-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.avatar-tools .row { gap: 20px; }
+.avatar-tools button { position: relative; padding-block: 8px; font-weight: 550; color: var(--muted); }
+.avatar-tools button[aria-pressed=true] { color: var(--rose); }
+.avatar-tools button:hover { color: white; }
+.avatar-tools .search { width: 44%; height: 37px; }
+.avatar-gallery { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 24px; }
+.avatar-options {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  align-content: start;
+  gap: 16px 12px;
+  height: clamp(190px, 53dvh, 485px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 10px;
+}
+.avatar-options > p { grid-column: 1 / -1; }
+.avatar-options button { border-radius: 13px; color: #c6bbcf; font-size: 12px; }
+.avatar-options button[aria-pressed=true], .avatar-options button:hover { color: var(--ink); }
+.avatar-options button[aria-pressed=true] { color: var(--rose); }
+.avatar-art, .avatar-options button > span:first-child {
+  display: block;
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 16%;
+  background: #2a2333;
+  isolation: isolate;
+}
+.avatar-options button > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 6px; }
+.avatar-options button span > svg { position: absolute; bottom: 0; right: 0; padding: 2px; border-radius: 6px 0 0; background: var(--rose); color: #30131d; stroke-width: 3; }
+.avatar-options img { transition: scale .2s ease-out; }
+.avatar-options button:is(:hover,:focus-visible) img { scale: 1.08; }
+.avatar-preview { display: grid; align-content: start; text-align: center; gap: 18px; min-width: 0; }
+.avatar-art img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-preview h3 { margin-bottom: 5px; overflow-wrap: anywhere; }
+.avatar-preview p { min-height: 3.1em; }
+.avatar-actions { flex-wrap: wrap; border-top: 1px solid #352b3e; padding-top: 17px; }
+.avatar-actions .btn { padding-inline: 12px; }
+.avatar-actions .link:last-child { margin-left: auto; }
+.avatar-help { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: -7px; }
+.avatar-help a { display: inline-flex; align-items: center; gap: 5px; color: #d6cadd; text-decoration: none; }
+.avatar-help a:hover { color: var(--rose); }
+@media (max-width: 660px) {
+  .avatar-tools { flex-direction: column; align-items: stretch; gap: 10px; }
+  .avatar-tools .search { width: 100%; }
+  .avatar-picker { gap: 13px; }
+  .avatar-gallery { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 66px; gap: 12px; }
+  .avatar-options { height: clamp(160px, 40dvh, 430px); gap: 12px 9px; padding-right: 2px; }
+  .avatar-preview { display: flex; text-align: left; align-items: center; gap: 10px; }
+  .avatar-preview > div { min-width: 0; }
+  .avatar-art { width: 58px; flex: none; }
+  .avatar-preview h3 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+  .avatar-preview p { min-height: 0; font-size: 12px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .avatar-preview .btn { margin-left: auto; flex: none; }
+  .avatar-actions { padding-top: 13px; }
+}
+@media (max-width: 490px) {
+  .avatar-options { grid-template-columns: repeat(4, minmax(0,1fr)); }
+}

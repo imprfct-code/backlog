@@ -3,22 +3,21 @@ import { CloudDownload } from 'lucide-react'
 import type { Game } from '../shared'
 import { api } from './api'
 import { PlatformIcon } from './ui'
+import { Connection, sources, type ConnectionProps, type ImportSettings, type Source } from './Connections'
 
-export const sources = ['Steam', 'PSN'] as const
-type Source = typeof sources[number]
-export type ImportSettings = Record<Source, boolean> & { profiles: Partial<Record<Source, string>> }
 type Result = { games: Game[], added: number, updated: number, skipped: number }
 
-type Props = {
+type Props = ConnectionProps & {
   guest: boolean
   signIn: () => void
   finish: (result: Result) => void
 }
 
-export function ImportDialog({guest, signIn, finish}: Props) {
+export function ImportDialog({guest, signIn, finish, games, onDisconnect}: Props) {
   const [platform, setPlatform] = useState<Source>('Steam')
   const [settings, setSettings] = useState<ImportSettings>()
   const [mode, setMode] = useState<'profile' | 'file'>('profile')
+  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const steam = platform === 'Steam'
@@ -65,12 +64,19 @@ export function ImportDialog({guest, signIn, finish}: Props) {
           <div className="pair">
             {sources.map(source => (
               <button key={source} type="button" className="btn" aria-pressed={platform === source} disabled={busy}
-                onClick={() => { setPlatform(source); setError(''); setMode('profile') }}>
+                onClick={() => { setPlatform(source); setMessage(''); setError(''); setMode('profile') }}>
                 <span className="service" aria-hidden="true"><PlatformIcon platform={source}/></span> {source === 'PSN' ? 'PlayStation' : source}
               </button>
             ))}
           </div>
           {settings && <>
+            <Connection key={platform} source={platform} profile={linked} games={games} busy={busy} setBusy={setBusy}
+              onDisconnect={() => {
+                setSettings({...settings, profiles: {...settings.profiles, [platform]: undefined}})
+                setMessage(platform + ' disconnected. Your games are still in your library.')
+                onDisconnect(platform)
+              }}/>
+            {message && <p role="status" className="muted">{message}</p>}
             {online ? <div className="row">
               <button className="link" type="button" disabled={busy}
                 onClick={() => { setMode(fileMode ? 'profile' : 'file'); setError('') }}>
@@ -85,7 +91,7 @@ export function ImportDialog({guest, signIn, finish}: Props) {
                 <span className="muted">File imports leave linked profiles unchanged.</span>
               </label>
             ) : (
-              <label key={platform} className="field">{steam ? 'Steam profile URL or SteamID64' : 'PSN online ID'}
+              <label key={platform + (linked ? "-linked" : "-new")} className="field">{steam ? 'Steam profile URL or SteamID64' : 'PSN online ID'}
                 <input name="profile" required maxLength={500} disabled={busy} defaultValue={linked} />
                 <span className="muted">{linked
                   ? 'Sync this linked profile or enter another one to replace it after import.'

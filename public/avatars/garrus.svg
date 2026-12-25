@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path fill="#c1dd81" d="M0 0H96V96H0Z"/>
+  <g stroke="#241c32" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#3c65b3" d="M-5 100L2 80L18 73L14 57L37 66L78 55L77 70L95 75L102 99Z"/>
+    <path fill="#23304e" d="M8 100L14 89L30 86L17 67L40 76L72 64L64 85L85 79L101 97Z"/>
+    <path stroke="#72bcfe" stroke-width="5" d="M68 93L84 87M6 86L13 82"/>
+    <path fill="#646577" d="M16 41L10 26L17 14L38 2L74-2L65 9L89 6L76 17L95 17L79 30L90 33L76 42L71 60L62 73L42 85L26 74Z"/>
+    <path fill="#a49c9a" d="M11 29L15 17L36 5L57 1L43 12L68 9L50 22L74 17L57 33L39 46L19 43Z"/>
+    <path fill="#e1d6bb" stroke="none" d="M14 28L20 17L41 7L30 18L44 15L26 25L40 23L25 31L20 39Z"/>
+    <path fill="#94949a" d="M15 32L29 36L53 29L69 39L62 61L53 79L40 85L31 80L28 69L17 64L11 48Z"/>
+    <path fill="#373349" stroke="none" d="M14 42L29 49L53 35L61 42L54 58L39 63L48 72L39 80L29 72L20 57L13 52Z"/>
+    <path fill="#71def5" stroke-width="2" d="M12 43L24 48L21 52L14 51ZM34 49L49 40L46 49L39 51Z"/>
+    <path stroke-width="2.4" d="M18 47V50M40 46V49"/>
+    <path fill="#b8b1ad" d="M22 36L29 38L39 34L34 47L36 54L30 61L23 56L25 47Z"/>
+    <path fill="#3160a5" stroke="none" d="M22 28L35 23L29 32L42 28L33 39L28 44L24 40L26 35Z"/>
+    <path fill="#b6ad9f" d="M13 52L20 57L27 70L20 78L10 62ZM60 48L60 60L47 73L46 79L57 75L71 59L72 47Z"/>
+    <path fill="#2e5fa3" stroke="none" d="M13 56L21 61L23 67L13 62ZM54 63L67 54L64 63L51 73Z"/>
+    <path fill="#b3aaa2" stroke-width="2.5" d="M26 63L34 61L42 64L49 60L47 68L39 73L32 71Z"/>
+    <path fill="#2269bc" d="M30 44L57 31L68 32L73 26L80 30L77 46L65 49L41 57L34 53Z"/>
+    <path fill="#6beda9" stroke="none" d="M34 45L58 34L64 35L59 45L40 52Z"/>
+    <path fill="#136dc1" stroke="none" d="M37 47L60 38L54 45L44 49Z"/>
+    <path fill="#ecfff9" stroke="none" d="M36 45L58 35L51 41L38 48Z"/>
+    <path fill="none" stroke="#65d9ff" stroke-width="3" d="M74 32L71 41M50 51L58 48"/>
+    <path fill="none" stroke="#ae5d51" stroke-width="3" d="M20 55L15 51L16 46M14 59L18 63M11 53L16 57"/>
+  </g>
+</svg>

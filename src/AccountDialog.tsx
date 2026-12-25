@@ -1,13 +1,13 @@
 import { useEffect, useState, type SubmitEvent } from 'react'
 import type { User } from '../shared'
+import { AvatarPicker } from './Avatar'
 import { api } from './api'
-import { sources, type ImportSettings } from './ImportDialog'
-import { PlatformIcon } from './ui'
+import { Connection, sources, type ConnectionProps, type ImportSettings } from './Connections'
 
-type AccountProps = {
+type AccountProps = ConnectionProps & {
   user: User | null
   openImport: () => void
-  onClose: () => void
+  onAvatar: (avatar: string | null) => void
   onChange: (user: User | null) => void
 }
 
@@ -21,13 +21,13 @@ const titles = {
 
 type Mode = keyof typeof titles
 
-export function AccountDialog({ user, openImport, onClose, onChange }: AccountProps) {
+export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
   const [email, setEmail] = useState(user?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [profiles, setProfiles] = useState<ImportSettings['profiles']>()
-  const [pending, setPending] = useState<typeof sources[number]>()
+  const [message, setMessage] = useState('')
   const profile = mode === 'profile'
   const deleting = mode === 'delete'
   const changingEmail = profile && email.trim().toLowerCase() !== user?.email
@@ -39,23 +39,8 @@ export function AccountDialog({ user, openImport, onClose, onChange }: AccountPr
       .catch(err => setError(err.message))
   }, [user])
 
-  async function disconnect() {
-    if (!pending) return
-    setBusy(true)
-    setError('')
-    try {
-      await api('/api/import/' + pending, 'DELETE')
-      setProfiles({ ...profiles, [pending]: undefined })
-      setPending(undefined)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not disconnect this profile.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   function show(next: Mode) {
-    setPending(undefined)
+    setMessage('')
     setError('')
     if (user) setEmail(user.email)
     setMode(next)
@@ -67,7 +52,6 @@ export function AccountDialog({ user, openImport, onClose, onChange }: AccountPr
     try {
       const result = await api<{ user: User | null }>(path, method, body)
       onChange(result.user)
-      onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Please try again.')
     } finally {
@@ -85,6 +69,24 @@ export function AccountDialog({ user, openImport, onClose, onChange }: AccountPr
   return (
     <form key={mode} className="stack" onSubmit={submit} aria-busy={busy}>
       <h2 id="dialog-title">{titles[mode]}</h2>
+      {profile && user && <>
+        <AvatarPicker user={user} games={games} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
+        <div className="row">
+          <strong>Connections</strong>
+          <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or sync</button>
+        </div>
+        {message && <p role="status" className="muted">{message}</p>}
+        {profiles && !sources.some(source => profiles[source]) && !games.some(game => game.externalId && !game.detached) &&
+          <p className="muted">No profiles linked yet.</p>}
+        {profiles && sources.map(source => (
+          <Connection key={source} source={source} profile={profiles[source]} games={games}
+            busy={busy} setBusy={setBusy} onDisconnect={() => {
+              setProfiles({...profiles, [source]: undefined})
+              setMessage(source + ' disconnected. Your games are still in your library.')
+              onDisconnect(source)
+            }}/>
+        ))}
+      </>}
       {!user && <p className="muted">Your personal library is separate from the guest library on this device.</p>}
       {deleting && <p>This permanently deletes your account, games and notes. Enter your password to confirm.</p>}
       {(profile || mode === 'register') && (
@@ -126,31 +128,6 @@ export function AccountDialog({ user, openImport, onClose, onChange }: AccountPr
         </button>
       ) : profile ? (
         <>
-          <div className="row">
-            <strong>Linked profiles</strong>
-            <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or sync</button>
-          </div>
-          {profiles && !sources.some(source => profiles[source]) && <p className="muted">No profiles linked yet.</p>}
-          {sources.map(source => profiles?.[source] && (
-            <div className="field" key={source}>
-              <div className="row">
-                <PlatformIcon platform={source}/>
-                {source === 'PSN' ? 'PlayStation' : source}
-                <button type="button" className="link push" disabled={busy} aria-expanded={pending === source}
-                  aria-label={pending === source ? 'Cancel' : 'Disconnect ' + source}
-                  onClick={() => setPending(pending === source ? undefined : source)}>
-                  {pending === source ? 'Cancel' : 'Disconnect'}
-                </button>
-              </div>
-              <p className="muted">{profiles[source]}</p>
-              {pending === source && <>
-                <p>Disconnect this profile? Your games and progress will stay in your library.</p>
-                <button type="button" className="btn danger" disabled={busy} onClick={disconnect}>
-                  Disconnect {source}
-                </button>
-              </>}
-            </div>
-          ))}
           <button type="button" className="btn" disabled={busy} onClick={() => request('/api/logout', 'POST')}>
             Sign out
           </button>

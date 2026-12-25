@@ -138,7 +138,7 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
         {shortGames.map(game => (
           <button key={game.appId} onClick={() => open(game)} aria-label={action(game)}>
             <span className="mini"><Cover game={game}/></span>
-            <span>{game.title}<span className="muted">{game.genre} · {duration(length(game))}</span></span>
+            <span>{game.title}<span className="muted">{game.genre}<span className="feed-length"><Clock3 size={12}/>{duration(length(game))}</span></span></span>
             {owned.has(game.appId) ? <ArrowRight size={16}/> : <Plus size={16}/>}
           </button>
         ))}

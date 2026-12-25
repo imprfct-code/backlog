@@ -19,11 +19,11 @@ export function newGame(entry?: Partial<CatalogGame>, platform: Platform = 'Stea
 
 const examples: [Status, number, Platform?, boolean?][] = [
   ['Playing', 2345, 'Steam', true], ['Backlog', 0], ['Playing', 730, 'PSN'],
-  ['Paused', 1080], ['Completed', 3852, 'PSN', true], ['Backlog', 0, 'PSN'],
-  ['Backlog', 0, 'PSN'], ['Completed', 712], ['Playing', 1764, 'Steam', true],
-  ['Paused', 834, 'PSN'], ['Completed', 946, 'PSN'], ['Backlog', 0], ['Backlog', 0],
-  ['Completed', 142, 'PSN'], ['Backlog', 0], ['Completed', 198], ['Dropped', 54],
-  ['Backlog', 0], ['Backlog', 0, 'PSN'], ['Backlog', 0], ['Completed', 1610, 'PSN'],
+  ['Paused', 1080], ['Beaten', 3852, 'PSN', true], ['Backlog', 0, 'PSN'],
+  ['Backlog', 0, 'PSN'], ['Beaten', 712], ['Playing', 1764, 'Steam', true],
+  ['Paused', 834, 'PSN'], ['Beaten', 946, 'PSN'], ['Backlog', 0], ['Backlog', 0],
+  ['Beaten', 142, 'PSN'], ['Backlog', 0], ['Beaten', 198], ['Dropped', 54],
+  ['Backlog', 0], ['Backlog', 0, 'PSN'], ['Backlog', 0], ['Beaten', 1610, 'PSN'],
   ['Backlog', 0, 'PSN'], ['Paused', 420], ['Backlog', 0],
 ]
 

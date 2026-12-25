@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path fill="#f09d75" d="M0 0H96V96H0Z"/>
+  <g stroke="#241c32" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#373049" d="M7 100Q10 81 33 75L36 58H65L67 78Q87 82 95 100"/>
+    <path fill="#e5d7d7" d="M36 57L32 83L53 96L62 79L64 60"/>
+    <path fill="#9c7487" stroke="none" d="M36 66L57 88L62 78L58 64Z"/>
+    <path fill="#241c32" d="M19 68L24 57L7 60L17 42L4 43L19 27L8 26L31 10L22 6L44 3L55 -6L58 3L78 -4L73 8L92 6L81 23L92 34L81 42L85 55L75 57L70 76L55 71L31 79L32 67Z"/>
+    <path fill="#f2e8dd" d="M29 35L30 49C15 37 17 66 32 63L37 72L54 81Q58 83 62 79L74 67L80 41L64 20Z"/>
+    <path fill="#ae8693" stroke="none" d="M32 45L54 31L50 39L62 33L65 42L77 41L73 52L65 58L68 67L58 79L71 67L78 41L65 23Z"/>
+    <path fill="#c6989d" stroke="none" d="M24 51L30 54L28 58ZM36 56L56 50L50 57L38 59ZM59 52L56 64L62 62Z"/>
+    <path fill="#241c32" d="M23 40L33 54L35 36L46 29L43 40L62 25L64 36L72 29L79 43L80 20L65 10L30 17Z"/>
+    <path fill="#51435f" stroke="none" d="M12 37L38 14L31 16L49 7L42 17L57 10L36 30L41 20ZM58 16L72 6L66 15L82 10L67 24L68 16Z"/>
+    <path fill="none" d="M35 44L53 48M65 47L75 43M52 70Q59 71 64 67"/>
+    <path fill="#fff8ed" stroke-width="2" d="M35 48L53 51Q43 60 35 48ZM64 51L75 47Q71 57 64 51Z"/>
+    <path stroke="none" fill="#ef3745" d="M41 49L49 50L47 55H43Z"/>
+    <path stroke="none" fill="#39aa75" d="M67 50L73 48L71 53H68Z"/>
+    <path stroke="none" fill="#241c32" d="M44 49L46 50L45 54ZM70 49L72 48L70 52Z"/>
+    <path fill="#f44f32" d="M26 48Q9 43 3 27L16 32Q6 21 8 8L20 21L24 6Q33 15 25 30Q22 40 26 48ZM80 37L79 18L88 3L88 19L98 11L92 28Z"/>
+    <path fill="#ffd064" stroke="none" d="M23 43Q14 39 11 35L19 37L14 24L21 31L25 15Q27 26 23 33ZM82 32L86 17L86 26L93 21L90 26Z"/>
+    <path fill="#e3373b" d="M3 100L7 84L30 73L58 100M69 83L84 79L98 87L102 100H67Z"/>
+    <path fill="#fff1cf" d="M13 90Q4 79 15 72Q25 66 33 75Q39 83 30 89L28 96L17 97Z"/>
+    <path fill="#241c32" stroke="none" d="M13 79L21 81L18 86L14 85ZM24 81L31 77L30 84L25 85ZM22 85L25 89H20Z"/>
+  </g>
+</svg>

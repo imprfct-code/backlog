@@ -1,0 +1,94 @@
+.plan-bar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 14px;
+  padding: 13px 18px;
+  margin-block: 14px 6px;
+  text-align: left;
+  color: var(--rose);
+  background: linear-gradient(105deg, #35212d, #201a2a 58%, #261d31);
+  border-radius: 12px;
+  transition: filter .18s;
+}
+.plan-bar:hover { filter: brightness(1.14); }
+.plan-caption, .plan-when { display: grid; gap: 2px; }
+.plan-bar strong { color: #fff1ea; font-weight: 610; }
+.plan-caption span, .plan-next, .plan-when time { font-size: 12px; color: #c2b2c6; }
+.plan-covers { margin-inline: 24px 6px; display: flex; }
+.plan-covers .mini {
+  width: 29px;
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px #241d2d;
+  transition: margin .2s var(--settle);
+}
+.plan-bar:hover .mini { margin-left: -3px; }
+.plan-open { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
+.plan-next { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-next strong { margin-left: 6px; font-size: 14px; }
+.plan-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  max-height: 41dvh;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.plan-steps li, .step-info {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.plan-steps li { position: relative; padding-block: 7px; }
+.plan-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: calc(50% + 14px);
+  bottom: calc(-50% + 14px);
+  border-left: 1px dashed #664454;
+}
+.plan-steps .mini { width: 36px; }
+.plan-stop {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  color: #ffb0a5;
+  background: #442935;
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-finished=true] .plan-stop { background: #1e3932; color: #a3e4be; }
+.step-info { flex: 1; min-width: 0; text-align: left; }
+button.step-info:hover .game-title { color: var(--rose); }
+.plan-when { text-align: right; white-space: nowrap; font-size: 13px; font-variant-numeric: tabular-nums; }
+.plan-steps .time-source { flex-basis: 30px; }
+dialog:has(.pinned-plan) { width: min(500px, calc(100% - 24px)); }
+.pinned-plan.stack { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+.pinned-plan .tool { color: #c8b9ce; padding-block: 6px; font-size: 13px; }
+.pinned-plan .tool:hover { color: var(--rose); }
+.pinned-plan .btn span { text-overflow: ellipsis; overflow: hidden; }
+@container (max-width: 700px) {
+  .plan-bar { padding: 12px; gap: 10px; }
+  .plan-covers { display: none; }
+}
+@container (max-width: 510px) {
+  .plan-bar { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 4px 10px; }
+  .plan-next { grid-area: 2 / 2 / auto / -1; }
+  .plan-next strong, .plan-caption span { font-size: 12px; }
+  .plan-open { font-size: 0; }
+}
+@media (max-width: 480px) {
+  .plan-steps li, .step-info { gap: 8px; }
+  .plan-steps .mini { width: 29px; }
+  .plan-steps .icon-btn { width: 24px; }
+  .plan-when time { font-size: 11px; }
+}
+.plan-priority { font-size: 13px; color: #e4d4ec; padding-top: 5px; }
+.plan-priority span { color: var(--muted); }
+.plan-steps [data-ready=false]:not([data-finished=true]) .plan-stop { color: #bcb0cb; background: #332d3d; }
+.plan-start.icon-btn { color: var(--rose); background: #3a2531; }
+.plan-start.icon-btn:hover { background: #583046; color: #ffc6c1; }

@@ -163,7 +163,9 @@ async function pages<T>(load: (offset: number) => Promise<{ rows: T[], total: nu
   throw new Error('PlayStation returned too many pages.')
 }
 
-export async function fetchPsn(profile: string): Promise<ImportedGame[]> {
+const profileError = 'Could not read public PSN games. Check the online ID and game privacy settings, then try again.'
+
+async function publicProfile(profile: string) {
   const onlineId = profile.trim()
   if (!/^[a-z][\w-]{2,15}$/i.test(onlineId)) throw new Error('Enter a valid PSN online ID.')
   const npsso = process.env.PSN_NPSSO?.trim()
@@ -176,9 +178,29 @@ export async function fetchPsn(profile: string): Promise<ImportedGame[]> {
     const { accountId } = account
     if (account.onlineId.toLowerCase() !== onlineId.toLowerCase() || !/^\d+$/.test(accountId)) throw new Error()
     // A service account may see its own or its friends' private games.
-    if (account.friendRelation !== 'no' || (await getProfileFromAccountId(auth, accountId)).isMe !== false) {
-      throw new Error()
-    }
+    if (account.friendRelation !== 'no') throw new Error()
+    const details = await getProfileFromAccountId(auth, accountId)
+    if (details.isMe !== false) throw new Error()
+    return { auth, accountId, avatarUrls: account.avatarUrls, avatars: details.avatars }
+  } catch {
+    throw new Error(profileError)
+  }
+}
+
+export async function psnAvatar(profile: string) {
+  const { avatarUrls, avatars } = await publicProfile(profile)
+  const options = [
+    ...(avatars ?? []),
+    ...(avatarUrls ?? []).map(item => ({ size: item.size, url: item.avatarUrl })),
+  ]
+  const preferred = ['xl', 'l', 'm', 's']
+  const best = preferred.map(size => options.find(item => item.size.toLowerCase() === size)).find(Boolean)
+  return cover.parse((best ?? options[0])?.url)
+}
+
+export async function fetchPsn(profile: string): Promise<ImportedGame[]> {
+  const { auth, accountId } = await publicProfile(profile)
+  try {
     const [trophyTitles, titles] = await Promise.all([
       pages(async offset => {
         const data = await getUserTitles(auth, accountId, { limit: 800, offset })
@@ -191,6 +213,6 @@ export async function fetchPsn(profile: string): Promise<ImportedGame[]> {
     ])
     return parsePsn({ trophyTitles, titles })
   } catch {
-    throw new Error('Could not read public PSN games. Check the online ID and game privacy settings, then try again.')
+    throw new Error(profileError)
   }
 }

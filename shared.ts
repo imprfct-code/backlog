@@ -2,11 +2,12 @@ export type User = {
   id: string
   name: string
   email: string
+  avatar?: string | null
 }
 
 export const platforms = ['Steam', 'PSN', 'Nintendo', 'Xbox', 'Epic Games', 'Other'] as const
 export type Platform = typeof platforms[number]
-export const statuses = ['Backlog', 'Playing', 'Paused', 'Completed', '100%', 'Dropped'] as const
+export const statuses = ['Backlog', 'Playing', 'Paused', 'Beaten', 'Dropped'] as const
 export type Status = typeof statuses[number]
 
 export type GameTimes = {
@@ -73,7 +74,20 @@ export type GameInput = {
 export type Game = GameInput & Progress & {
   id: string
   externalId?: string
+  detached?: boolean
   createdAt: number
+}
+
+export type PlayPlan = {
+  start: string
+  deadline: string
+  budget: number
+  goal: 'main' | 'extra' | 'complete'
+  strategy: 'balanced' | 'quantity' | 'longest'
+  parallel: 1 | 2 | 3
+  remaining: boolean
+  includeStarted: boolean
+  steps: { id: string, minutes: number }[]
 }
 
 export type TierRow = {
@@ -86,15 +100,18 @@ export function withoutGames(rows: TierRow[], removed: Set<string>) {
 }
 
 export function automaticStatus(game: Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>): Status {
-  if (game.total && game.earned === game.total) return '100%'
+  if (game.total && game.earned === game.total) return 'Beaten'
   if (game.lastPlayed && Date.now() - game.lastPlayed <= 30 * 86_400_000) return 'Playing'
   if (game.minutes || game.earned || game.lastPlayed) return 'Paused'
   return 'Backlog'
 }
 
-export function resolveStatus(game: Game): Game {
+type StoredGame = Omit<Game, 'status'> & { status: Status | 'Completed' | '100%' }
+
+export function resolveStatus(game: StoredGame): Game {
   // Older imports had no override flag. Keep explicit choices outside the default backlog.
   const legacyAuto = game.externalId && game.status === 'Backlog'
   const statusMode = game.statusMode ?? (legacyAuto ? 'auto' : 'manual')
-  return { ...game, statusMode, status: statusMode === 'auto' ? automaticStatus(game) : game.status }
+  const status = game.status === 'Completed' || game.status === '100%' ? 'Beaten' : game.status
+  return { ...game, statusMode, status: statusMode === 'auto' ? automaticStatus(game) : status }
 }

@@ -1,0 +1,40 @@
+.dropdown.deadline-trigger { gap: 7px; padding-inline: 9px; font-variant-numeric: tabular-nums; }
+.deadline-trigger > svg:first-child { color: var(--rose); }
+.deadline-position { z-index: 30; }
+.deadline-calendar {
+  width: min(292px, var(--available-width));
+  max-height: var(--available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid #493b50;
+  border-radius: 13px;
+  background: #211a29;
+  color: #f1eaf5;
+  box-shadow: 0 14px 38px #04020888;
+  font-size: 13px;
+  transform-origin: var(--transform-origin);
+}
+.deadline-month, .deadline-days, .deadline-quick { display: grid; align-items: center; text-align: center; }
+.deadline-month { grid-template-columns: 36px 1fr 36px; font-size: 14px; }
+.deadline-days { grid-template-columns: repeat(7, 1fr); font-variant-numeric: tabular-nums; }
+.deadline-days span { font-size: 11px; color: #b7a9c0; padding-block: 7px; }
+.deadline-calendar button { display: grid; place-items: center; min-height: 35px; border-radius: 8px; }
+.deadline-calendar button:disabled { opacity: .32; }
+.deadline-calendar button[aria-current] { color: var(--rose); font-weight: 700; }
+.deadline-calendar button:enabled:is(:hover, :focus-visible) { background: #493348; color: #fff; }
+.deadline-days button:enabled[aria-pressed=true] { background: var(--rose); color: #320f20; font-weight: 650; }
+.deadline-quick {
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid #413448;
+  margin-top: 9px;
+  padding-top: 6px;
+  color: var(--rose);
+  font-size: 12px;
+  font-weight: 550;
+}
+@media (pointer: coarse) { .deadline-calendar button { min-height: 39px; } }
+@media (max-width: 400px) {
+  .dropdown.deadline-trigger { gap: 5px; padding-inline: 7px; font-size: 13px; }
+  .deadline-trigger .dropdown-arrow { display: none; }
+}

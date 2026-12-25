@@ -11,20 +11,12 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  font: clamp(23px, 2.2cqw, 30px)/1.15 Pixel, monospace;
+  font-size: clamp(22px, 2.2cqw, 29px); line-height: 1.18;
   letter-spacing: -.045em;
   margin-bottom: 20px;
   color: #fff0e9;
 }
-.feed h2::before {
-  content: "";
-  width: 4px;
-  height: 4px;
-  margin-inline: 5px;
-  background: #ffe4d7;
-  color: var(--rose);
-  box-shadow: -4px 0, 4px 0, 0 -4px, 0 4px, 0 0 12px 3px #ff798b88;
-}
+.feed-length { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; }
 .feed button:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 4px; }
 .feed button:is(:hover, :focus-visible) { color: var(--rose); }
 .feed-picks {

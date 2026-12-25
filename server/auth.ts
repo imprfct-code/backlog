@@ -4,6 +4,7 @@ import type { Express, Request, RequestHandler, Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import type { User } from '../shared.ts'
+import { avatarFor, registerAvatars } from './avatars.ts'
 
 const name = z.string().trim().min(1).max(50)
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email())
@@ -87,6 +88,12 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     next()
   })
 
+  registerAvatars(app, db, requireUser)
+
+  function sendUser(res: Response, user: User | null) {
+    res.json({ user: user && { ...user, avatar: avatarFor(db, user.id) } })
+  }
+
   function signIn(req: Request, res: Response, user: User) {
     const cookie = sessionCookie(req)
     const token = randomBytes(32).toString('hex')
@@ -94,7 +101,7 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
       .run(hash('sha256', token), user.id, Date.now() + sessionDuration)
     res.cookie(cookie.name, token, { ...cookie.options, maxAge: sessionDuration })
-    res.json({ user })
+    sendUser(res, user)
   }
 
   function signOut(req: Request, res: Response) {
@@ -105,13 +112,13 @@ export function registerAuth(app: Express, db: DatabaseSync) {
   }
 
   app.get('/api/session', (_req, res) => {
-    res.json({ user: res.locals.user })
+    sendUser(res, res.locals.user)
   })
 
   app.post('/api/register', limit, async (req, res) => {
     const { data } = registration.safeParse(req.body)
     if (!data) {
-      res.status(400).json({ error: 'Enter a name, a valid email and a password of 10–256 characters.' })
+      res.status(400).json({ error: 'Enter a name, a valid email and a password of 10 to 256 characters.' })
       return
     }
 
@@ -189,7 +196,7 @@ export function registerAuth(app: Express, db: DatabaseSync) {
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id)
       signIn(req, res, updated)
     } else {
-      res.json({ user: updated })
+      sendUser(res, updated)
     }
   })
 

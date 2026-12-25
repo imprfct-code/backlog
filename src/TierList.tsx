@@ -1,11 +1,19 @@
+import * as motion from 'motion/react-m'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, Pencil, Plus, RotateCcw, Search, Share2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type TierRow } from '../shared'
 import { api } from './api'
+import { Dropdown } from './Dropdown'
 import { Cover, Modal } from './ui'
 import './tier.css'
 
-type Props = { games: Game[]; guest: boolean; add: () => void; signIn: () => void }
+type Props = {
+  games: Game[]
+  guest: boolean
+  add: () => void
+  signIn: () => void
+  onVisibility: (shareId: string | null) => void
+}
 type SavedBoard = { rows: TierRow[]; shareId: string | null }
 type PublicBoard = {
   author: string
@@ -13,9 +21,17 @@ type PublicBoard = {
 }
 type Drop = { tier: number; before?: string }
 
+const filters = [
+  { value: '', label: 'All games' },
+  ...['Favorites', ...statuses].map(value => ({ value, label: value })),
+]
 const guestKey = 'backlog.guest.tiers'
 const defaultRows = (): TierRow[] => ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
 let pendingSave = Promise.resolve()
+
+function gameLabel(game: Pick<Game, 'title' | 'platform'>) {
+  return game.title + ' (' + game.platform + ')'
+}
 
 export function clearGuestRankings(ids: Set<string>) {
   const saved = localStorage.getItem(guestKey)
@@ -28,11 +44,11 @@ async function loadBoard(guest: boolean): Promise<SavedBoard> {
   return api<SavedBoard>('/api/tiers')
 }
 
-export function TierList({ games, guest, add, signIn }: Props) {
+export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   const [saved, setSaved] = useState<TierRow[]>()
   const [saving, setSaving] = useState(false)
   const [shareId, setShareId] = useState<string | null>(null)
-  const [sharing, setSharing] = useState(false)
+  const [visibilityOpen, setVisibilityOpen] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [editing, setEditing] = useState<number>()
@@ -52,11 +68,12 @@ export function TierList({ games, guest, add, signIn }: Props) {
       if (!active) return
       setSaved(rows.length ? rows : defaultRows())
       setShareId(shareId)
+      onVisibility(shareId)
     }).catch(() => {
       if (active) setError('Could not load your rankings.')
     })
     return () => { active = false }
-  }, [guest, retry])
+  }, [guest, retry, onVisibility])
 
   function save(next: TierRow[]) {
     setSaved(next)
@@ -94,6 +111,14 @@ export function TierList({ games, guest, add, signIn }: Props) {
   const search = query.trim().toLowerCase()
   const pool = games.filter(game => !ranked.has(game.id) && game.title.toLowerCase().includes(search) &&
     (filter === 'Favorites' ? game.favorite : !filter || game.status === filter))
+
+  function rename(label: string) {
+    if (editing === undefined) return
+    const next = [...rows]
+    next[editing] = { label, ids: rows[editing]?.ids ?? [] }
+    save(next)
+    setEditing(undefined)
+  }
 
   function move(id: string, tier: number, before?: string) {
     if (id === before || (tier === -1 && !ranked.has(id))) return
@@ -140,18 +165,18 @@ export function TierList({ games, guest, add, signIn }: Props) {
   }
 
   function tile(game: Game) {
-    const title = game.title + ' · ' + game.platform
+    const title = gameLabel(game)
     return (
-      <button key={game.id} className="tier-game" title={title} aria-label={'Rank ' + title}
+      <motion.button key={game.id} layoutId={'tier-' + game.id} className="tier-game" title={title} aria-label={'Rank ' + title}
         data-game={game.id} data-before={drop?.before === game.id} draggable
-        onClick={() => setSelected(game)} onDragEnd={endDrag}
-        onDragStart={event => {
+        onClick={() => setSelected(game)} onDragEndCapture={endDrag}
+        onDragStartCapture={event => {
           dragging.current = game.id
           event.dataTransfer.effectAllowed = 'move'
           event.dataTransfer.setData('text/plain', game.id)
         }}>
         <Cover game={game}/>
-      </button>
+      </motion.button>
     )
   }
 
@@ -164,8 +189,8 @@ export function TierList({ games, guest, add, signIn }: Props) {
             : saving ? 'Saving…' : ranked.size + ' of ' + games.length + ' ranked'}
         </span>
         <button className="tier-action" onClick={() => setReset(true)}><RotateCcw size={14}/>Reset</button>
-        <button className="btn" aria-haspopup="dialog" onClick={() => setSharing(true)}>
-          <Share2 size={14}/>{shareId ? 'Shared' : 'Share'}
+        <button className="btn" aria-haspopup="dialog" onClick={() => setVisibilityOpen(true)}>
+          {shareId ? <><Globe size={15}/>Public</> : <><Lock size={15}/>Private</>}
         </button>
       </div>
       <div className="tier-layout">
@@ -173,38 +198,44 @@ export function TierList({ games, guest, add, signIn }: Props) {
           <div className="tier-board">
             {rows.map((row, index) => (
               <div key={index} className="tier-rank" {...zone(index)}>
-                <button className="tier-label" title="Edit tier" aria-label={'Edit tier ' + row.label}
-                  data-long={row.label.length > 2} onClick={() => setEditing(index)}>
-                  {row.label}<Pencil size={11}/>
-                </button>
+                <div className="tier-name">
+                  <button className="tier-label" title="Edit tier" aria-label={'Edit tier ' + row.label}
+                    data-long={row.label.length > 2} disabled={editing === index} onClick={() => setEditing(index)}>
+                    {row.label}<Pencil size={11}/>
+                  </button>
+                  {editing === index && <TierEditor row={row} save={rename} cancel={() => setEditing(undefined)}
+                    remove={rows.length > 1 ? () => {
+                      save(rows.filter((_, i) => i !== index))
+                      setEditing(undefined)
+                    } : undefined}/>}
+                </div>
                 <div className="tier-slots" role="group" aria-label={row.label + ' tier'}>
                   {row.ids.map(id => tile(library.get(id)!))}
                 </div>
               </div>
             ))}
           </div>
-          {rows.length < 12 && <button className="tier-action" onClick={() => setEditing(rows.length)}>
-            <Plus size={15}/>Add tier
-          </button>}
+          {rows.length < 12 && (editing === rows.length ?
+            <TierEditor save={rename} cancel={() => setEditing(undefined)}/> :
+            <button className="tier-action" onClick={() => setEditing(rows.length)}><Plus size={15}/>Add tier</button>
+          )}
         </div>
         <div className="tier-pool" {...zone(-1)}>
           <div className="row">
             <h3>Unranked</h3><span className="muted">{games.length - ranked.size}</span>
             {(query || filter) && <button className="tier-action" onClick={() => {setQuery(''); setFilter('')}}>Clear filters</button>}
           </div>
-          <div className="row">
+          <div className="tier-tools">
             <div className="search">
               <Search size={15}/>
-              <input aria-label="Search unranked games" placeholder="Search games" value={query}
+              <input aria-label="Search unranked games" placeholder="Search" value={query}
                 onChange={event => {setQuery(event.target.value); setLimit(72)}} />
               {query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={14}/></button>}
             </div>
-            <select aria-label="Filter unranked games" value={filter} onChange={event => {setFilter(event.target.value); setLimit(72)}}>
-              <option value="">All games</option>
-              {['Favorites', ...statuses].map(option => <option key={option}>{option}</option>)}
-            </select>
+            <Dropdown label="Filter unranked games" value={filter} options={filters}
+              onChange={value => {setFilter(value); setLimit(72)}}/>
           </div>
-          <div className="tier-scroll">
+          <motion.div layoutScroll className="tier-scroll">
             <div className="tier-games">{pool.slice(0, limit).map(tile)}</div>
             {pool.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 72)}>Show more</button>}
             {!pool.length && <p className="muted">
@@ -213,47 +244,83 @@ export function TierList({ games, guest, add, signIn }: Props) {
                 <button className="link" onClick={add}>Add a game</button>
               </> : 'No matching games.'}
             </p>}
-          </div>
+          </motion.div>
         </div>
       </div>
 
-      {sharing && <ShareDialog shareId={shareId} setShareId={setShareId} close={() => setSharing(false)}
-        signIn={guest ? signIn : undefined} ranked={ranked.size} saving={saving} failed={!!error}/>}
+      {visibilityOpen && <VisibilityDialog published={!!shareId} close={() => setVisibilityOpen(false)}
+        signIn={guest ? signIn : undefined} ranked={ranked.size} saving={saving} failed={!!error}
+        onVisibility={id => {
+          setShareId(id)
+          setVisibilityOpen(false)
+          onVisibility(id)
+        }}/>}
 
       {selected && <ChooseRank game={selected} rows={rows} move={move} close={() => setSelected(undefined)}/>}
-
-      {editing !== undefined && <Modal close={() => setEditing(undefined)}>
-        <form className="stack" onSubmit={event => {
-          event.preventDefault()
-          const label = String(new FormData(event.currentTarget).get('label')).trim()
-          if (!label) return
-          const next = [...rows]
-          next[editing] = { label, ids: rows[editing]?.ids ?? [] }
-          save(next)
-          setEditing(undefined)
-        }}>
-          <h2 id="dialog-title">{rows[editing] ? 'Edit tier' : 'Add tier'}</h2>
-          <label className="field">Tier name
-            <input name="label" defaultValue={rows[editing]?.label} required maxLength={32} pattern=".*\S.*"/>
-          </label>
-          <button className="btn primary">Save tier</button>
-          {rows[editing] && rows.length > 1 && <button type="button" className="link" onClick={() => {
-            save(rows.filter((_, index) => index !== editing))
-            setEditing(undefined)
-          }}>Remove tier{rows[editing].ids.length > 0 && ' and unrank its games'}</button>}
-        </form>
-      </Modal>}
 
       {reset && <Modal close={() => setReset(false)}>
         <div className="stack">
           <h2 id="dialog-title">Reset tier list?</h2>
           <p>Restore the six default tiers and move all games to Unranked. Your library will stay the same.</p>
-          {shareId && <p className="muted">Your public link will stay active.</p>}
+          {shareId && <p className="muted">Your tier list will stay public.</p>}
           <button className="btn danger" onClick={() => {save(defaultRows()); setReset(false)}}>Reset tier list</button>
           <button className="link" onClick={() => setReset(false)}>Cancel</button>
         </div>
       </Modal>}
     </section>
+  )
+}
+
+type EditorProps = {
+  row?: TierRow
+  save: (label: string) => void
+  cancel: () => void
+  remove?: () => void
+}
+
+function TierEditor({ row, save, cancel, remove }: EditorProps) {
+  const [value, setValue] = useState(row?.label ?? '')
+  const [confirm, setConfirm] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true })
+    input.current?.select()
+  }, [])
+
+  function finish() {
+    const label = value.trim()
+    if (!label || label === row?.label || confirm) cancel()
+    else save(label)
+  }
+
+  return (
+    <form className={row ? 'tier-editor tier-label' : 'tier-editor tier-add'} data-long={row && row.label.length > 2}
+      onSubmit={event => {event.preventDefault(); finish()}}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) finish() }}
+      onKeyDown={event => { if (event.key === 'Escape') cancel() }}>
+      {!row && <Plus size={15}/>}
+      <textarea ref={input} rows={1} maxLength={32} aria-label="Tier name" placeholder="Tier name"
+        value={value} onChange={event => {setConfirm(false); setValue(event.target.value.replace(/\n/g, ' '))}}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            finish()
+          }
+        }}/>
+      <div className="tier-editor-actions" onPointerDown={event => event.preventDefault()}>
+        {confirm && remove ? <>
+          <span>{row?.ids.length ? 'Remove tier and unrank its games?' : 'Remove tier?'}</span>
+          <button type="button" className="icon-btn" title="Confirm removal" aria-label="Confirm removal"
+            onClick={remove}><Check size={16}/></button>
+        </> : <>
+          <button className="icon-btn" title="Save tier" aria-label="Save tier" disabled={!value.trim()}><Check size={16}/></button>
+          {remove && <button type="button" className="icon-btn" title="Remove tier" aria-label="Remove tier"
+            onClick={() => {input.current?.focus({ preventScroll: true }); setConfirm(true)}}><Trash2 size={15}/></button>}
+        </>}
+        <button type="button" className="icon-btn" title="Cancel" aria-label="Cancel" onClick={cancel}><X size={16}/></button>
+      </div>
+    </form>
   )
 }
 
@@ -272,7 +339,11 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
     <Modal close={close}>
       <div className="stack tier-choose">
         <h2 id="dialog-title">{game.title}</h2>
-        <p className="muted">{game.platform} · {rank < 0 ? 'Unranked' : rows[rank].label + ' · ' + (position + 1) + ' of ' + rows[rank].ids.length}</p>
+        <p className="muted row">
+          <span>{game.platform}</span>
+          <span>{rank < 0 ? 'Unranked' : rows[rank].label}</span>
+          {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
+        </p>
         <div className="tier-choices">
           {rows.map((row, index) => (
             <button className="tier-label" key={index} aria-pressed={rank === index}
@@ -297,41 +368,9 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
   )
 }
 
-function LocalLinkHint() {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return null
-  return <p className="muted">This link only works on this device while the local server is running.</p>
-}
-
-function tierLink(id: string) {
-  return location.origin + '/tier/' + encodeURIComponent(id)
-}
-
-function CopyLink({ url, showUrl = false }: { url: string; showUrl?: boolean }) {
-  const [status, setStatus] = useState<'copied' | 'manual'>()
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      setStatus('copied')
-    } catch {
-      setStatus('manual')
-    }
-  }
-
-  return (
-    <div className="tier-copy">
-      {(showUrl || status === 'manual') && <input aria-label="Tier list link" readOnly value={url}
-        onFocus={event => event.target.select()} onClick={event => event.currentTarget.select()}/>}
-      <button className="btn" onClick={copy} aria-live="polite">
-        {status === 'copied' ? <><Check size={15}/>Copied</> : <><Copy size={15}/>Copy link</>}
-      </button>
-      {status === 'manual' && <p role="status" className="muted">Select the link and copy it manually.</p>}
-    </div>
-  )
-}
-
-type ShareProps = {
-  shareId: string | null
-  setShareId: (id: string | null) => void
+type VisibilityProps = {
+  published: boolean
+  onVisibility: Props['onVisibility']
   close: () => void
   signIn?: () => void
   ranked: number
@@ -339,27 +378,26 @@ type ShareProps = {
   failed: boolean
 }
 
-function ShareDialog({ shareId, setShareId, close, signIn, ranked, saving, failed }: ShareProps) {
+function VisibilityDialog({ published, onVisibility, close, signIn, ranked, saving, failed }: VisibilityProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const url = shareId && tierLink(shareId)
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  const action = published ? 'Unpublish tier list' : 'Publish tier list'
 
-  async function toggleSharing() {
+  async function confirm() {
     setError('')
     setBusy(true)
     try {
       await pendingSave
-      if (shareId) {
+      if (published) {
         await api('/api/tiers/share', 'DELETE')
-        setShareId(null)
-        close()
+        onVisibility(null)
       } else {
-        const result = await api<{ shareId: string }>('/api/tiers/share', 'POST')
-        setShareId(result.shareId)
+        const { shareId } = await api<{ shareId: string }>('/api/tiers/share', 'POST')
+        onVisibility(shareId)
       }
     } catch {
-      setError('Could not change sharing. Please try again.')
-    } finally {
+      setError('Could not change visibility. Please try again.')
       setBusy(false)
     }
   }
@@ -367,27 +405,25 @@ function ShareDialog({ shareId, setShareId, close, signIn, ranked, saving, faile
   return (
     <Modal close={() => { if (!busy) close() }}>
       <div className="stack">
-        <h2 id="dialog-title">Share tier list</h2>
+        <h2 id="dialog-title">{signIn ? 'Tier list visibility' : action + '?'}</h2>
         {signIn ? <>
           <p>Sign in to publish a tier list. Guest rankings stay on this device.</p>
           <button className="btn primary" onClick={() => {close(); signIn()}}>Sign in</button>
         </> : <>
-          <p>Anyone with the link can see your display name, tier names, ranked games and platforms. The link shows future changes too.</p>
-          <LocalLinkHint/>
-          {url ? <>
-            <CopyLink url={url} showUrl/>
-            <div className="row tier-share-actions">
-              <a className="link" href={url} target="_blank" rel="noreferrer">View tier list <ExternalLink size={14}/></a>
-              <button className="btn danger" disabled={busy} onClick={toggleSharing}>Revoke link</button>
-            </div>
-          </> : <>
+          {published ? (
+            <p>Only you will see your rankings. The current public address will stop working, even if you publish again.</p>
+          ) : <>
+            <p>Anyone with the new address will see your display name, tiers, ranked games and platforms. The list updates as you edit it.</p>
             {!ranked && <p className="muted">Rank at least one game before publishing.</p>}
             {failed && <p className="error">Save your rankings before publishing.</p>}
-            <button className="btn primary" disabled={busy || saving || failed || !ranked} onClick={toggleSharing}>
-              {saving ? 'Saving…' : 'Publish tier list'}
-            </button>
           </>}
+          {local && <p className="muted">This address only works on this device while the local server is running.</p>}
           {error && <p role="alert" className="error">{error}</p>}
+          <button className={published ? 'btn danger' : 'btn primary'}
+            disabled={busy || (!published && (saving || failed || !ranked))} onClick={confirm}>
+            {saving && !published ? 'Saving…' : action}
+          </button>
+          <button className="link" disabled={busy} onClick={close}>Cancel</button>
         </>}
       </div>
     </Modal>
@@ -408,14 +444,13 @@ export function PublicTierList({ id }: { id: string }) {
 
   return (
     <main className="tier-public">
-      <header className="row">
+      <header>
         <a href="/" className="brand" aria-label="Back to backlog"><img src="/mark.svg" alt=""/>backlog</a>
-        {board && <><CopyLink url={tierLink(id)}/><LocalLinkHint/></>}
       </header>
       {board === undefined ? <p role="status" className="muted">Loading tier list…</p> : !board ? (
         <div className="stack">
           <h1>Tier list unavailable</h1>
-          <p className="muted">Check the link or ask the owner if they still share this list.</p>
+          <p className="muted">Check the address or ask the owner if this list is still public.</p>
           <a className="link" href="/">Go to backlog</a>
         </div>
       ) : (
@@ -428,7 +463,7 @@ export function PublicTierList({ id }: { id: string }) {
                 <h2 className="tier-label" data-long={row.label.length > 2}>{row.label}</h2>
                 <div className="tier-slots">
                   {row.games.map((game, position) => (
-                    <figure key={position} aria-label={game.title + ' · ' + game.platform} title={game.title + ' · ' + game.platform}>
+                    <figure key={position} aria-label={gameLabel(game)} title={gameLabel(game)}>
                       <span className="tier-game"><Cover game={game}/></span>
                       <figcaption>{game.title}</figcaption>
                     </figure>

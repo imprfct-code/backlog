@@ -59,7 +59,7 @@ export function parseSteam(input: unknown): ImportedGame[] {
 async function request(method: string, params: Record<string, string>, signal = AbortSignal.timeout(8000)) {
   const key = process.env.STEAM_API_KEY?.trim()
   if (!key) throw new Error('Steam sync needs a server API key. You can import a JSON file instead.')
-  const url = new URL(`https://api.steampowered.com/${method}/v1/`)
+  const url = new URL(`https://api.steampowered.com/${method}/`)
   url.search = new URLSearchParams(params).toString()
   const response = await fetch(url, {
     headers: { 'x-webapi-key': key },
@@ -77,7 +77,7 @@ async function request(method: string, params: Record<string, string>, signal = 
   throw new Error('Steam cannot load your games right now. Try again later.')
 }
 
-async function resolveSteamId(profile: string) {
+async function resolveSteamId(profile: string, signal?: AbortSignal) {
   const input = profile.trim()
   const link = /^(?:https?:\/\/)?(?:www\.)?steamcommunity\.com\/(id|profiles)\/([\w-]+)(?:\/games)?\/?(?:[?#].*)?$/i.exec(input)
   const value = link?.[2] ?? input
@@ -90,10 +90,23 @@ async function resolveSteamId(profile: string) {
   if (kind === 'profiles' || !/^[\w-]{1,64}$/.test(value)) {
     throw new Error('Enter a Steam profile URL, custom URL name or SteamID64.')
   }
-  const result = await request('ISteamUser/ResolveVanityURL', { vanityurl: value })
+  const result = await request('ISteamUser/ResolveVanityURL/v1', { vanityurl: value }, signal)
   const resolved = z.object({ response: z.object({ steamid: z.string().regex(/^\d{17}$/) }) }).safeParse(result)
   if (!resolved.success) throw new Error('Steam could not find that profile. Check the URL or use a SteamID64.')
   return resolved.data.response.steamid
+}
+
+export async function steamAvatar(profile: string, signal: AbortSignal) {
+  const steamid = await resolveSteamId(profile, signal)
+  const result = await request('ISteamUser/GetPlayerSummaries/v2', { steamids: steamid }, signal)
+  const players = z.array(z.object({
+    steamid: z.string(),
+    avatarfull: z.string().optional(),
+    avatarmedium: z.string().optional(),
+    avatar: z.string().optional(),
+  })).parse(result?.response?.players)
+  const player = players.find(item => item.steamid === steamid)
+  return player?.avatarfull || player?.avatarmedium || player?.avatar
 }
 
 function achievementQueue(games: SteamGame[], knownAppIds: ReadonlySet<string>) {
@@ -121,7 +134,7 @@ async function loadAchievements(steamid: string, queue: SteamGame[]) {
     const batch = queue.slice(i, i + 3)
     const results = await Promise.allSettled(batch.map(async game => {
       const params = { steamid, appid: String(game.appid) }
-      const result = await request('ISteamUserStats/GetPlayerAchievements', params, signal)
+      const result = await request('ISteamUserStats/GetPlayerAchievements/v1', params, signal)
       const stats = statsResponse.safeParse(result)
       if (stats.success) game.playerstats = stats.data.playerstats
     }))
@@ -131,7 +144,7 @@ async function loadAchievements(steamid: string, queue: SteamGame[]) {
 
 export async function fetchSteam(profile: string, knownAppIds: ReadonlySet<string> = new Set()): Promise<ImportedGame[]> {
   const steamid = await resolveSteamId(profile)
-  const result = await request('IPlayerService/GetOwnedGames', {
+  const result = await request('IPlayerService/GetOwnedGames/v1', {
     input_json: JSON.stringify({ steamid, include_appinfo: true, include_played_free_games: true }),
   })
   if (!result) throw new Error('Steam could not load your library. Check your profile and try again.')

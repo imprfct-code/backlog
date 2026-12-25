@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path fill="#ffab91" d="M0 0H96V96H0z"/>
+  <g stroke="#241c32" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#59313c" d="M7 80Q18 71 11 43C6 21 24-2 54 2Q83 4 86 35Q85 67 94 74L72 82L70 74L58 85L32 78L19 84L19 77Z"/>
+    <path fill="#462c3d" stroke="none" d="M17 48L76 32L86 72L74 66L68 77L52 70L19 76Z"/>
+    <path fill="#315ac4" d="M3 100L15 84L27 81L28 68L66 68L79 81L88 84L96 100Z"/>
+    <path fill="#f8f0db" d="M21 87L34 72L56 80L73 70L62 93L55 91L52 98H34Z"/>
+    <path fill="#ef9d7d" d="M33 65L34 84L46 93L62 82L58 59Z"/>
+    <path fill="#ffdab2" d="M15 43Q19 15 53 13L71 27L75 49Q86 44 79 58L69 62Q62 73 44 78Q35 78 24 67L17 60L14 51Z"/>
+    <path fill="#f5ab8c" stroke="none" d="M21 39L26 24L52 14L71 24L73 51L79 50L76 56L68 60L63 63L65 47L50 28L37 37L17 45ZM19 55L31 58L25 61ZM53 57L65 54L60 60Z"/>
+    <path fill="#fffdf6" stroke-width="2.4" d="M18 48Q22 39 34 48Q34 58 25 55Q19 54 18 48ZM42 48Q48 36 63 44Q61 56 51 56Q44 56 42 48Z"/>
+    <g fill="#2498cb" stroke-width="2.2">
+      <ellipse cx="26" cy="49" rx="4.9" ry="6"/>
+      <ellipse cx="51" cy="48.5" rx="6.2" ry="7.2"/>
+    </g>
+    <path fill="#241c32" stroke="none" d="M23 48Q24 43 28 45Q31 49 27 51Q24 52 23 48ZM47 47Q49 42 53 44Q57 48 53 51Q48 53 47 47Z"/>
+    <g fill="white" stroke="none"><circle cx="24.5" cy="46.5" r="1.7"/><circle cx="49" cy="46" r="2"/></g>
+    <path fill="none" d="M42 47Q48 37 61 43L66 40M34 47Q27 40 18 46L15 44M21 38L30 37M44 37Q49 31 60 34" stroke-width="2.7"/>
+    <path fill="none" d="M36 55L33 59L37 60M34 66Q40 69 47 64" stroke-width="2.3"/>
+    <circle cx="57" cy="60" r="1.7" fill="#241c32" stroke="none"/>
+    <path fill="#744038" d="M12 56Q4 26 25 10Q45-4 60 6Q85 5 84 46L88 66Q73 61 68 45Q64 35 52 23Q43 35 19 38L17 52L14 63Z"/>
+    <path fill="#a65f41" stroke="none" d="M16 37Q14 18 40 8L30 17Q41 10 53 12L31 27L33 20ZM61 10Q81 15 79 36L71 23L73 33Z"/>
+    <path fill="none" d="M52 23L56 16M74 37L78 49M31 31L42 21" stroke-width="2.5"/>
+    <path fill="#3142a0" d="M34 79L46 82L61 75L62 82L47 89L34 85Z" stroke-width="2.5"/>
+    <circle cx="46" cy="85" r="6" fill="#ffe385" stroke-width="2.5"/>
+    <path fill="#241c32" stroke="none" d="M42 83L46 84L50 82L47 86L46 89L45 86Z"/>
+    <path fill="#7097ef" stroke="none" d="M10 96L24 84L30 94L22 90ZM67 91L78 79L87 93L77 86Z"/>
+  </g>
+</svg>

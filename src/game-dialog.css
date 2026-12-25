@@ -1,0 +1,128 @@
+dialog:has(.game-editor, .game-search) { width: min(494px, calc(100% - 32px)); }
+.game-editor > [hidden] { display: none; }
+.game-editor, .game-editor > .stack { grid-template-columns: minmax(0, 1fr); }
+.game-editor .pair { align-items: end; }
+.editor-heading {
+  display: grid;
+  grid-template-columns: 114px minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.editor-heading .small-cover { box-shadow: -2px 1px #493949, -4px 2px #110d16, 0 7px 15px #0004; }
+.editor-heading .small-cover::after { box-shadow: inset 4px 0 #0003, inset 5px 0 #fff2; }
+.editor-heading .placeholder { font-size: 0; gap: 0; }
+.editor-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  gap: 6px;
+  margin: 0 26px 4px 0;
+  font-size: 27px;
+  font-weight: 620;
+  line-height: 1.22;
+  letter-spacing: -.035em;
+}
+.editor-title h2, .game-editor .editor-title textarea {
+  grid-area: 1 / 1;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The heading sizes the grid row on browsers without field-sizing. */
+.editor-title h2 { opacity: 0; pointer-events: none; user-select: none; }
+.game-editor .editor-title textarea {
+  field-sizing: content;
+  align-self: stretch;
+  overflow: hidden;
+  resize: none;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  caret-color: var(--rose);
+}
+.editor-title label {
+  display: grid;
+  place-items: center;
+  height: 1lh;
+  cursor: text;
+  color: var(--muted);
+  transition: color .15s, opacity .15s;
+}
+.editor-title:hover label, .editor-actions .icon-btn[aria-pressed=true] { color: var(--rose); }
+.editor-title:focus-within label { opacity: .35; }
+.editor-estimate, .editor-trophies {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: #dbd4dd;
+}
+.editor-estimate svg, .editor-trophies svg { color: var(--muted); flex: none; }
+.editor-estimate { width: fit-content; text-decoration: none; }
+a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
+.editor-trophies { margin-top: 6px; }
+.game-editor .editor-selects { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.editor-selects .field { grid-template-columns: minmax(0, 1fr); }
+.editor-playtime { font-size: 13px; color: #c8bdcf; font-weight: 500; }
+.editor-playtime legend { float: left; line-height: 40px; margin: 0; }
+.editor-playtime > div {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  width: fit-content;
+  height: 40px;
+  background: #110f18;
+  border: 1px solid #3a3142;
+  border-radius: 9px;
+}
+.editor-playtime label { display: flex; align-items: center; padding-inline: 9px 12px; gap: 5px; }
+.editor-playtime label + label { border-left: 1px solid #3a3142; }
+.editor-playtime input {
+  font-variant-numeric: tabular-nums;
+  width: 7.5ch;
+  appearance: textfield;
+  text-align: right;
+  padding: 3px 2px;
+  border: 0;
+}
+.editor-playtime label + label input { width: 3ch; }
+.editor-playtime input::-webkit-inner-spin-button { appearance: none; }
+.editor-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.editor-secondary > button, .editor-actions button.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #bdb5c4;
+  min-height: 32px;
+}
+.editor-secondary > button svg { transition: rotate .2s; }
+.editor-secondary > button[aria-expanded=true] svg { rotate: 180deg; }
+.editor-secondary > button:is(:hover, :focus-visible), .editor-actions button.row:hover { color: var(--ink); }
+#editor-extra {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows .22s ease, opacity .18s;
+}
+#editor-extra[inert] { grid-template-rows: 0fr; opacity: 0; }
+#editor-extra > .stack { min-height: 0; overflow: hidden; }
+#editor-extra > .stack > :first-child { margin-top: 12px; }
+.editor-actions { border-top: 1px solid var(--line); padding-top: 18px; }
+.editor-actions .icon-btn { width: 40px; height: 40px; }
+.editor-actions button[aria-label="Remove game"]:hover { color: var(--rose); }
+@media (max-width: 480px) {
+  .editor-heading { grid-template-columns: 30% minmax(0, 1fr); gap: 15px; }
+  .editor-title { font-size: 22px; }
+  .editor-estimate, .editor-trophies { font-size: 12px; gap: 5px; }
+}
+@media (max-width: 370px) {
+  .game-editor .editor-selects { grid-template-columns: minmax(0, 1fr); }
+  .editor-playtime input { width: 5ch; }
+  .editor-actions button.row span { display: none; }
+  .editor-actions button.row { min-width: 32px; }
+}

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowDownWideNarrow, Check, ChevronDown, BookOpen, Clock3, CloudDownload, Columns3, Heart, Images, PanelRight, Table2,
+  ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, Heart, NotebookPen, Star, Trophy,
   Plus, Search, SlidersHorizontal, SquareCheck, Trash2, X,
 } from 'lucide-react'
-import { statuses, type Game, type GameTimes, type Status } from '../shared'
+import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration } from './games'
-import { Cover, GameStatus, PlatformIcon, StatusOptions } from './ui'
+import type { LibraryQuery } from './navigation'
+import { ActiveMark, Cover, GameStatus, PlatformIcon } from './ui'
 import { Board } from './Board'
-import { FocusView } from './FocusView'
-import { WideArt } from './NowPlaying'
+import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import './library.css'
 
 type Choice = Status | 'auto'
 type Props = {
+  query: LibraryQuery
   games: Game[]
   importGames: () => void
   times: Record<string, GameTimes>
@@ -23,38 +24,46 @@ type Props = {
   setStatuses: (ids: string[], choice: Choice) => Promise<void>
 }
 
-const views = { Journal: BookOpen, Gallery: Images, Board: Columns3, Table: Table2, Focus: PanelRight }
-type View = keyof typeof views
-const orders = ['Recently added', 'Title A–Z', 'Most played', 'Shortest first', 'Last played']
-const date = new Intl.DateTimeFormat('en', {month: 'short', day: 'numeric', year: 'numeric'})
+const sortOptions = [
+  {value: '', label: 'Recently added'},
+  {value: 'title', label: 'Title A to Z'},
+  {value: 'playtime', label: 'Most played'},
+  {value: 'shortest', label: 'Shortest first'},
+  {value: 'last-played', label: 'Last played'},
+]
 
-export function Library({ games, times, add, edit, remove, toggleFavorite, setStatuses, importGames }: Props) {
-  const [scope, setScope] = useState('All')
+export function Library({ query, games, times, add, edit, remove, toggleFavorite, setStatuses, importGames }: Props) {
+  const {params, update} = query
+  const scope = statuses.find(status => status.toLowerCase() === params.get('status')?.toLowerCase()) ?? 'All'
+  const favorites = params.get('favorites') === '1'
+  const platform = platforms.find(name => name.toLowerCase() === params.get('platform')?.toLowerCase()) ?? ''
+  const genre = params.get('genre') ?? ''
+  const order = sortOptions.find(option => option.value === params.get('sort')) ?? sortOptions[0]
+  const search = params.get('q') ?? ''
+  const board = params.get('view') === 'board'
   const [shown, setShown] = useState(120)
-  const [platform, setPlatform] = useState('')
-  const [genre, setGenre] = useState('')
-  const [order, setOrder] = useState(orders[0])
-  const [search, setSearch] = useState('')
-  const [view, setView] = useState<View>(() => {
-    const saved = localStorage.getItem('backlog.layout')
-    return saved && Object.hasOwn(views, saved) ? saved as View : 'Journal'
-  })
-  const [menu, setMenu] = useState<'sort' | 'filter' | null>(null)
+  const [filters, setFilters] = useState(!!platform || !!genre)
   const [selection, setSelection] = useState<Set<string> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
-  const toolbar = useRef<HTMLDivElement>(null)
-  const query = search.trim().toLowerCase()
-  const inScope = (game: Game, name: string) => name === 'All' || (name === 'Favorites' ? game.favorite : game.status === name)
-  const visible = games.filter(game => inScope(game, scope) &&
+  const words = search.toLowerCase().trim().split(/\s+/)
+  const platformChoices = new Set(games.map(game => game.platform))
+  if (platform) platformChoices.add(platform)
+  const genres = [...new Set([genre, ...games.map(game => game.genre)].filter(Boolean))].sort()
+  const matches = games.filter(game => (!favorites || game.favorite) &&
     (!platform || platform === game.platform) &&
     (!genre || genre === game.genre) &&
-    game.title.toLowerCase().includes(query))
-  if (order === 'Title A–Z') visible.sort((a,b) => a.title.localeCompare(b.title))
-  if (order === 'Most played') visible.sort((a,b) => b.minutes - a.minutes)
-  if (order === 'Shortest first') visible.sort((a,b) => (times[a.title]?.main ?? Infinity) - (times[b.title]?.main ?? Infinity))
-  if (order === 'Last played') visible.sort((a,b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+    words.every(word => game.title.toLowerCase().includes(word)))
+  const visible = matches.filter(game => scope === 'All' || scope === game.status)
+  const scopes = ['All', ...statuses].map(value => ({
+    value, label: value === 'All' ? 'All games' : value,
+    hint: String(value === 'All' ? matches.length : matches.filter(game => game.status === value).length),
+  }))
+  if (order.value === 'title') visible.sort((a,b) => a.title.localeCompare(b.title))
+  if (order.value === 'playtime') visible.sort((a,b) => b.minutes - a.minutes)
+  if (order.value === 'shortest') visible.sort((a,b) => (times[a.title]?.main ?? Infinity) - (times[b.title]?.main ?? Infinity))
+  if (order.value === 'last-played') visible.sort((a,b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
 
   useEffect(() => {
     if (!selection?.size) return
@@ -66,27 +75,22 @@ export function Library({ games, times, add, edit, remove, toggleFavorite, setSt
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (document.querySelector('dialog[open]')) return
+      if (event.defaultPrevented || document.querySelector('dialog[open], [role="combobox"][aria-expanded=true]')) return
       if (event.key === 'Escape') {
-        setMenu(null)
-        setSelection(null)
+        if (selection) setSelection(null)
+        else if (searchField.current === document.activeElement && searchField.current?.value) update({q: ''})
+        else setFilters(false)
       }
       if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) ||
-          (event.key === '/' && event.target !== searchField.current)) {
+          (event.key === '/' && !(event.target instanceof HTMLInputElement))) {
         event.preventDefault()
         searchField.current?.focus()
+        searchField.current?.select()
       }
     }
-    function dismiss(event: PointerEvent) {
-      if (!toolbar.current?.contains(event.target as Node)) setMenu(null)
-    }
     document.addEventListener('keydown', keydown)
-    document.addEventListener('pointerdown', dismiss)
-    return () => {
-      document.removeEventListener('keydown', keydown)
-      document.removeEventListener('pointerdown', dismiss)
-    }
-  }, [])
+    return () => document.removeEventListener('keydown', keydown)
+  }, [selection, update])
 
   async function change(ids: string[], choice: Choice) {
     setBusy(true)
@@ -101,6 +105,10 @@ export function Library({ games, times, add, edit, remove, toggleFavorite, setSt
     }
   }
 
+  function setScope(scope: string) {
+    update({status: scope === 'All' ? '' : scope.toLowerCase()})
+  }
+
   function choose(game: Game) {
     if (!selection) return edit(game)
     const next = new Set(selection)
@@ -111,51 +119,51 @@ export function Library({ games, times, add, edit, remove, toggleFavorite, setSt
 
   function renderGame(game: Game) {
     const estimate = times[game.title]?.main
+    const played = game.minutes > 0
+    const left = estimate && played && !['Beaten', 'Dropped'].includes(game.status)
+      ? estimate - game.minutes : 0
+    const selected = selection?.has(game.id)
     return (
-      <article key={game.id} className="game" data-selected={selection?.has(game.id)}>
+      <article key={game.id} className="game" data-selected={selected}>
         <button className="game-open" aria-label={(selection ? 'Select ' : 'Edit ') + game.title}
-          aria-pressed={selection?.has(game.id)} onClick={() => choose(game)}>
-          <span className="poster">{view === 'Gallery' ? <WideArt game={game}/> : <Cover game={game}/>}</span>
-          <span className="title-line"><span className="game-title" title={game.title}>{game.title}</span>
-            <span className="platform" title={game.platform}><PlatformIcon platform={game.platform}/></span>
-            {view === 'Journal' && <span className="game-extra">
-              <span>{game.platform}{game.genre && ' · ' + game.genre}</span>
-              {game.review && <span className="game-rating">{'★'.repeat(game.review.rating)}</span>}
-            </span>}
+          aria-pressed={selected} onClick={() => choose(game)}>
+          <span className="poster"><Cover game={game}/></span>
+          <span className="title-line">
+            <span className="game-title" title={game.title}>{game.title}</span>
+            <span className="platform">
+              <PlatformIcon platform={game.platform}/>{!board && <>
+                <span>{game.platform}</span>{game.genre && <span className="game-genre">{game.genre}</span>}
+              </>}
+            </span>
           </span>
-          {selection && <span className="checkmark">{selection.has(game.id) && <Check size={13}/>}</span>}
+          {selection && <span className="checkmark">{selected && <Check size={15}/>}</span>}
         </button>
-        <label className="quick-status" title={game.statusMode === 'auto' ? 'Automatic status' : 'Manual status'}>
-          <GameStatus status={game.status}/><ChevronDown size={12}/>
-          <select value={game.statusMode === 'auto' ? 'auto' : game.status} aria-label={'Status of ' + game.title}
-            disabled={busy || !!selection} onChange={event => change([game.id], event.target.value as Choice)}>
-            <StatusOptions game={game}/>
-          </select>
-        </label>
-        <span className="time" title={duration(game.minutes)}>
-          {game.minutes > 0 ? <><Clock3 size={12}/>{game.minutes < 60 ? duration(game.minutes) : Math.floor(game.minutes / 60) + 'h'}</> : '—'}
-        </span>
-        {view === 'Journal' && <div className="log-detail">
-          <span>{game.notes || game.review?.text || (game.lastPlayed ? 'Last played ' + date.format(game.lastPlayed) : estimate ? duration(estimate) + ' main story' : 'No play history')}</span>
-          {game.total ? <span className="log-progress">
-            <progress value={game.earned ?? 0} max={game.total} aria-label="Achievements"/>
-            {game.earned ?? 0} / {game.total}
-          </span> : estimate && (game.lastPlayed || game.notes || game.review) && <span>{duration(estimate)} main story</span>}
+        {!board && <div className="game-progress">
+          <span className="time" title={played ? 'Time played' : 'Main story on HowLongToBeat'}>
+            <Clock3 size={14}/>{played ? duration(game.minutes) + ' played' : estimate ? duration(estimate) + ' story' : 'Unplayed'}
+          </span>
+          {left > 0 && !game.total && <span className="time-left">~{duration(left < 60 ? left : Math.round(left / 60) * 60)} left</span>}
+          {!!game.total && <span className="trophies" title={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}>
+            <Trophy size={13}/>{game.earned ?? 0}/{game.total}
+          </span>}
+          {game.notes && <NotebookPen size={14} aria-label="Has notes"/>}
+          {game.review && <span className="stars"><Star size={13}/>{game.review.rating}</span>}
+          {!!game.total && <progress className="achievement-meter" aria-label={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}
+            value={game.earned ?? 0} max={game.total}/>}
         </div>}
-        {view === 'Table' && <>
-          <span className="last-played">{game.lastPlayed ? date.format(game.lastPlayed) : '—'}</span>
-          <span className="achievements">{game.total ? (game.earned ?? 0) + ' / ' + game.total : '—'}</span>
-        </>}
-        {!selection && <>
-          <button className="favorite" aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
-            onClick={() => toggleFavorite(game)}>
-            <Heart size={15} fill={game.favorite ? 'currentColor' : 'none'} />
-          </button>
-          <button className="remove-game" aria-label={'Remove ' + game.title + ' from library'}
-            title="Remove from library" disabled={busy} onClick={() => remove([game])}>
-            <Trash2 size={15}/>
-          </button>
-        </>}
+        {board && <span className="time">{played ? duration(game.minutes) : 'Unplayed'}</span>}
+        {selection ? <GameStatus status={game.status}/> :
+          <StatusSelect className="quick-status" game={game} label={'Status of ' + game.title}
+            value={game.statusMode === 'auto' ? 'auto' : game.status} disabled={busy}
+            onChange={value => change([game.id], value as Choice)}>
+            <GameStatus status={game.status}/>
+          </StatusSelect>}
+        {!selection && <button className="favorite" aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
+          onClick={() => toggleFavorite(game)}>
+          <Heart size={17} fill={game.favorite ? 'currentColor' : 'none'}/>
+        </button>}
+        {board && !selection && <button className="remove-game" aria-label={'Remove ' + game.title + ' from library'}
+          title="Remove from library" disabled={busy} onClick={() => remove([game])}><Trash2 size={15}/></button>}
       </article>
     )
   }
@@ -164,111 +172,75 @@ export function Library({ games, times, add, edit, remove, toggleFavorite, setSt
   const activeFilters = Number(!!platform) + Number(!!genre)
   return (
     <section className="collection">
-      <div className="collection-top">
-        <h2>Library <span>{games.length}</span></h2>
-        <div className="page-actions">
-          <button className="tool" aria-label="Import" onClick={importGames}><CloudDownload size={16}/>Import</button>
-          <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={16}/>Add game</button>
+      <div className="library-controls">
+        <div className="collection-top">
+          <h2>Library <span>{games.length}</span></h2>
+          <div className="search">
+            <Search size={16}/>
+            <input aria-label="Search games" placeholder="Find a game" value={search} ref={searchField}
+              onChange={event => update({q: event.target.value})} />
+            {search ? <button aria-label="Clear search" onClick={() => {update({q: ''}); searchField.current?.focus()}}>
+              <X size={16}/></button> : <kbd>⌘ K</kbd>}
+          </div>
+          <Dropdown className="sort-games" label="Sort games" options={sortOptions} value={order.value} onChange={sort => update({sort})}>
+            <ArrowDownWideNarrow size={16}/><span>{order.label}</span>
+          </Dropdown>
+          <button className="tool filters" aria-label="Filters" title="Filters" aria-expanded={filters}
+            onClick={() => setFilters(!filters)}><SlidersHorizontal size={16}/><span>Filters</span>{activeFilters || null}</button>
+          <button className="tool import" aria-label="Import" onClick={importGames}><CloudDownload size={17}/>Import</button>
+          <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
         </div>
-        <div className="view-mode" role="group" aria-label="Library view">
-          {Object.entries(views).map(([name, Icon]) =>
-            <button key={name} aria-pressed={view === name} onClick={() => {
-              setView(name as View)
-              localStorage.setItem('backlog.layout', name)
-            }}><Icon size={15}/>{name}</button>
-          )}
+        <div className="filter-slot" inert={!filters} aria-hidden={!filters}>
+          <div className="library-filters">
+            <PlatformSelect label="Platform" value={platform} choices={[...platformChoices].sort()} onChange={platform => update({platform})}/>
+            <Dropdown label="Genre" value={genre} onChange={genre => update({genre})}
+              options={[{value: '', label: 'All genres'}, ...genres.map(value => ({value, label: value}))]}/>
+            <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: ''})}>Reset</button>
+          </div>
         </div>
-      </div>
-      <div className="toolbar">
-        <div className="scopes" aria-label="Filter by status">
-          {['All', ...statuses, 'Favorites'].map(name =>
-            <button key={name} aria-pressed={scope === name}
-              onClick={() => {setScope(name); setShown(120); setMenu(null)}}>
-              {name}{name !== 'All' && <small>{games.filter(game => inScope(game, name)).length}</small>}
-            </button>
-          )}
-        </div>
-        <div className="search">
-          <Search size={15}/>
-          <input aria-label="Search games" placeholder="Search games" value={search} ref={searchField}
-            onChange={event => setSearch(event.target.value)} />
-          {search ? <button aria-label="Clear search" onClick={() => setSearch('')}><X size={14}/></button> : <kbd>⌘ K</kbd>}
-        </div>
-        <div className="tools" ref={toolbar}>
+        <div className="library-tabs">
+          <div className="scopes" role="group" aria-label="Filter by status">
+            {scopes.map(({value, hint}) =>
+              <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}>
+                {scope === value && <ActiveMark group="library-status"/>}
+                {value}{value !== 'All' && hint !== '0' && <small>{hint}</small>}
+              </button>
+            )}
+          </div>
+          <Dropdown label="Filter by status" className="mobile-status" value={scope} options={scopes} onChange={setScope}/>
+          <button className="tool" aria-label="Favorites" title="Favorites" aria-pressed={favorites}
+            onClick={() => update({favorites: favorites ? '' : '1'})}><Heart size={17} fill={favorites ? 'currentColor' : 'none'}/><span>Favorites</span></button>
           <button className="tool" aria-label="Select games" title="Select games" aria-pressed={!!selection}
-            onClick={() => { setSelection(selection ? null : new Set()); setMenu(null) }}>
-            <SquareCheck size={16}/>
-          </button>
-          <button className="tool" aria-label="Filters" title="Filters" aria-expanded={menu === 'filter'} data-on={!!activeFilters}
-            onClick={() => setMenu(menu === 'filter' ? null : 'filter')}>
-            <SlidersHorizontal size={16}/>{activeFilters || null}
-          </button>
-          <button className="tool" aria-label="Sort games" title={order} aria-expanded={menu === 'sort'}
-            data-on={order !== orders[0]} onClick={() => setMenu(menu === 'sort' ? null : 'sort')}>
-            <ArrowDownWideNarrow size={16}/>
-          </button>
-          {menu === 'filter' && (
-            <div className="pop stack">
-              <label className="field">Platform
-                <select value={platform} onChange={event => setPlatform(event.target.value)}>
-                  <option value="">All platforms</option>
-                  {[...new Set(games.map(game => game.platform))].sort().map(p => <option key={p}>{p}</option>)}
-                </select>
-              </label>
-              <label className="field">Genre
-                <select value={genre} onChange={event => setGenre(event.target.value)}>
-                  <option value="">All genres</option>
-                  {[...new Set(games.map(game => game.genre).filter(Boolean))].sort().map(g => <option key={g}>{g}</option>)}
-                </select>
-              </label>
-              <div className="row">
-                <button className="link" onClick={() => {setPlatform(''); setGenre('')}}>Reset</button>
-                <button className="btn" onClick={() => setMenu(null)}>Done</button>
-              </div>
-            </div>
-          )}
-          {menu === 'sort' && (
-            <div className="pop sort">
-              {orders.map(item => <button key={item} onClick={() => {setOrder(item); setMenu(null)}}>
-                {item} {order === item && <Check size={15}/>}
-              </button>)}
-            </div>
-          )}
+            onClick={() => setSelection(selection ? null : new Set())}><SquareCheck size={16}/><span>Select</span></button>
+          <button className="tool" aria-label="Board" title="Group by status and drag games" aria-pressed={board}
+            onClick={() => update({view: board ? '' : 'board'})}><Columns3 size={16}/><span>Board</span></button>
         </div>
+        {selection && <div className="bulk">
+          <strong>{selection.size} selected</strong>
+          <button onClick={() => setSelection(new Set(visible.map(game => game.id)))}>Select all {visible.length}</button>
+          <StatusSelect label="Set status for selected games" disabled={!selection.size || busy} value=""
+            onChange={value => change([...selection], value as Choice)}>Set status</StatusSelect>
+          <button className="btn danger" aria-label="Remove selected games" disabled={!selection.size || busy}
+            onClick={() => remove(games.filter(game => selection.has(game.id)))}>
+            <Trash2 size={14}/>Remove
+          </button>
+          <button className="icon-btn" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={16}/></button>
+        </div>}
       </div>
-      {selection && <div className="bulk">
-        <strong>{selection.size} selected</strong>
-        <button onClick={() => setSelection(new Set(visible.map(game => game.id)))}>Select all {visible.length}</button>
-        <select disabled={!selection.size || busy} aria-label="Set status for selected games" value=""
-          onChange={event => change([...selection], event.target.value as Choice)}>
-          <option value="" disabled>Set status</option><StatusOptions/>
-        </select>
-        <button className="btn danger" aria-label="Remove selected games" disabled={!selection.size || busy}
-          onClick={() => remove(games.filter(game => selection.has(game.id)))}>
-          <Trash2 size={14}/>Remove
-        </button>
-        <button className="icon-btn" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={16}/></button>
-      </div>}
       {error && <p className="error" role="alert">{error}</p>}
       {!visible.length && (
         <div className="empty stack">
           {games.length ? <><h3>No matching games</h3><button className="link" onClick={() => {
-            setSearch(''); setPlatform(''); setGenre(''); setScope('All')
+            update({q: '', platform: '', genre: '', status: '', favorites: ''})
           }}>Clear filters</button></> :
             <><h3>Your library is empty</h3><p>Import your games from Steam or PlayStation, or add one to start.</p>
               <button className="btn primary" onClick={add}><Plus size={16}/>Add your first game</button></>}
         </div>
       )}
-      {items.length > 0 && (view === 'Board' ?
+      {items.length > 0 && (board ?
         <Board games={visible} renderGame={renderGame} selecting={!!selection} change={change}/> :
-        view === 'Focus' ? <FocusView games={items} times={times} renderGame={renderGame} selecting={!!selection} edit={edit}/> :
-        <div className={'games ' + (view === 'Table' ? 'as-list' : view.toLowerCase())}>
-          {view === 'Table' && <div className="list-head">
-            <span>Game</span><span>Status</span><span>Playtime</span><span className="last-played">Last played</span><span className="achievements">Achievements</span>
-          </div>}
-          {items.map(renderGame)}
-        </div>)}
-      {view !== 'Board' && visible.length > shown &&
+        <div className="shelf">{items.map(renderGame)}</div>)}
+      {!board && visible.length > shown &&
         <button className="btn more" onClick={() => setShown(shown + 120)}>Show more games</button>}
     </section>
   )
@@ -276,14 +248,14 @@ export function Library({ games, times, add, edit, remove, toggleFavorite, setSt
 
 export function Stats({ games }: {games: Game[]}) {
   const played = games.reduce((sum, game) => sum + game.minutes, 0)
-  const completed = games.filter(game => game.status === 'Completed' || game.status === '100%').length
+  const beaten = games.filter(game => game.status === 'Beaten').length
   const top = games.filter(game => game.minutes).sort((a,b) => b.minutes - a.minutes).slice(0, 8)
   return (
     <section className="stats stack">
       <div className="summary">
         <p><strong>{games.length}</strong>Games</p>
         <p><strong>{duration(played)}</strong>Time played</p>
-        <p><strong>{Math.round(completed * 100 / (games.length || 1))}%</strong>Completed</p>
+        <p><strong>{Math.round(beaten * 100 / (games.length || 1))}%</strong>Beaten</p>
         <p><strong>{games.reduce((sum,g) => sum + (g.earned ?? 0), 0)}</strong>Achievements & trophies</p>
       </div>
       <div className="charts">

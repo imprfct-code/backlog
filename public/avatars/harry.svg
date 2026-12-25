@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path fill="#60caba" d="M0 0H96V96H0Z"/>
+  <g stroke="#241c32" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#8b9f49" d="M-4 100Q0 83 24 78L32 65L69 62L79 78Q94 81 101 100Z"/>
+    <path fill="#ffcf75" d="M24 74L46 77L71 70L61 101H29Z"/>
+    <path fill="#b44550" d="M31 83L49 82L46 91L50 100H32L36 90Z"/>
+    <path fill="#587445" d="M-3 97L18 84L13 95L25 100H-3M78 78L86 87L75 89L80 99H59L73 84" stroke="none"/>
+    <path fill="#714038" d="M19 49Q6 46 10 31L3 30Q7 24 16 22Q8 13 16 4L21 11Q33-5 53 4L51-2Q73 0 78 16L85 11L83 24Q94 34 84 49L91 57L82 59Q88 70 79 77L67 67L26 69Z"/>
+    <path fill="#b8663b" stroke="none" d="M13 27Q20 20 26 22L19 16Q31 6 46 8L34 15Q51 9 62 16Q47 13 42 21L32 20L18 37ZM61 6Q74 10 74 25L67 17Z"/>
+    <path fill="#f6ad79" d="M20 33Q19 23 30 24Q37 24 43 16Q61 10 66 29L69 43Q81 34 82 48Q82 58 72 60L65 75Q54 87 38 84Q29 84 25 76L16 61L18 46Q13 38 20 33Z"/>
+    <path fill="#d7745a" stroke="none" d="M57 19Q65 26 62 40L57 54L47 54L37 60L48 69L37 82Q55 86 64 71L72 53L75 46L68 49L63 30ZM21 41L17 51L24 56L31 45ZM26 29L35 26L48 27L36 30Z"/>
+    <path fill="#8d443d" stroke="none" d="M17 48L27 50L33 48L29 55L20 52ZM40 48L60 44L55 52L47 54Z"/>
+    <path fill="#fff0bd" stroke-width="2.4" d="M18 43L30 42L27 48Q20 50 18 43ZM40 44L57 41Q54 51 44 49Z"/>
+    <path stroke-width="4.6" d="M23 44V45M47 44V46M17 39L28 36M40 36L54 34L60 37"/>
+    <path fill="#693c35" d="M17 48Q13 65 24 75L31 66L27 58L22 57ZM62 36L70 41L71 63L78 61Q74 78 53 80L49 67L57 59L63 58Z"/>
+    <path fill="#804638" d="M34 56Q21 54 15 68L24 66L21 72Q31 71 37 64Q47 71 59 68L55 63L63 64Q56 54 43 56Z"/>
+    <path fill="#e7735a" stroke-width="2.6" d="M33 42L27 54Q24 60 34 60Q41 60 42 56L39 53"/>
+    <path stroke="#ffcb97" stroke-width="3" d="M32 55L34 53"/>
+    <path stroke-width="2.6" fill="none" d="M30 71Q40 75 47 69M34 78L39 79"/>
+    <path stroke="#c68853" stroke-width="2.6" d="M64 63L61 69M70 62L67 68M43 60L50 63M22 63L26 60"/>
+  </g>
+</svg>

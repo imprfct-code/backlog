@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path fill="#ff8070" d="M0 0H96V96H0Z"/>
+  <g stroke="#241c32" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#465344" d="M-3 102V85L14 73H81L101 88V101"/>
+    <path fill="#303244" d="M15 79L26 100H68L87 77L74 44L26 45Z"/>
+    <path fill="#859153" d="M12 33L14 20L27 6L61 2L75 7L86 23L87 51L79 74L52 87L32 85L13 67Z"/>
+    <path fill="#445043" stroke="none" d="M59 4L74 8L84 25L83 52L74 72L43 77L46 21Z"/>
+    <path fill="#5e704e" d="M12 25L10 53L5 47L7 27ZM74 29L85 21L91 28L92 53L82 65L72 54Z"/>
+    <path fill="#b2bf79" stroke="none" d="M79 32L85 26L88 33L85 46L80 46Z"/>
+    <path fill="#272338" d="M9 32L17 21L65 18L80 31L75 57L54 68L26 68L11 58Z"/>
+    <path fill="#ffac22" d="M12 36L24 25L58 24L74 35L67 51L52 57L46 64L30 64L23 56L14 52Z"/>
+    <path fill="#bc5227" stroke="none" d="M14 41L19 48L28 51L38 48L47 52L63 45L68 35L54 29L30 30L29 27L56 26L71 36L65 49L51 55L45 62H31L25 54L16 51Z"/>
+    <path fill="#ffe452" stroke="none" d="M16 36L33 29L47 30L29 46L19 44ZM40 44L55 31L61 34L48 43Z"/>
+    <path fill="#fff9cc" stroke="none" d="M16 36L28 31L20 40H16ZM23 42L35 31H41L28 42Z"/>
+    <path fill="#78874e" d="M8 29L20 14L22 6L32 2L56 0L67 7L68 13L76 23L75 33L61 28L28 29L12 36H8Z"/>
+    <path fill="#b0bd70" stroke="none" d="M14 26L23 17L28 6L46 3L39 12L26 17L23 23ZM29 23L43 17L55 17L58 22Z"/>
+    <path fill="#47573f" stroke="none" d="M59 4L65 9L66 17L73 25L73 30L62 26L42 25L61 21Z"/>
+    <path fill="none" stroke-width="2.7" d="M29 4L28 12L21 20M53 3L57 12L65 18M33 13L50 12"/>
+    <path fill="#3b4440" d="M11 55L22 61L30 73L29 82L17 75L9 62ZM72 52L81 55L78 72L57 82L49 75L55 63Z"/>
+    <path fill="#87935a" d="M65 55L74 51L73 65L60 72L56 65ZM13 55L22 60L25 68L14 63Z"/>
+    <path fill="#606f45" d="M20 68L31 65L36 60L48 60L53 65L64 70L57 84L48 90L29 88L22 82Z"/>
+    <path fill="#a5b071" stroke="none" d="M24 70L32 68L38 62H46L40 67L30 71L28 81Z"/>
+    <path fill="#363144" d="M32 71L46 70L51 76L46 85L34 84L29 79Z" stroke-width="2.4"/>
+    <path fill="none" stroke="#747d81" stroke-width="2" d="M35 75L45 74M35 79L44 79"/>
+    <path fill="#859354" d="M-4 89L12 82L28 100H-4ZM63 101L73 85L89 80L99 87V100Z"/>
+    <path fill="#cdd28c" stroke="none" d="M74 92L77 87L90 83L96 89L86 87Z"/>
+  </g>
+</svg>
