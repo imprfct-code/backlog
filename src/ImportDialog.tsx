@@ -8,13 +8,14 @@ import { Connection, sources, type ConnectionProps, type ImportSettings, type So
 type Result = { games: Game[], added: number, updated: number, skipped: number }
 
 type Props = ConnectionProps & {
+  initialPlatform?: Source
   guest: boolean
   signIn: () => void
   finish: (result: Result) => void
 }
 
-export function ImportDialog({guest, signIn, finish, games, onDisconnect}: Props) {
-  const [platform, setPlatform] = useState<Source>('Steam')
+export function ImportDialog({guest, initialPlatform = 'Steam', signIn, finish, games, onDisconnect}: Props) {
+  const [platform, setPlatform] = useState<Source>(initialPlatform)
   const [settings, setSettings] = useState<ImportSettings>()
   const [mode, setMode] = useState<'profile' | 'file'>('profile')
   const [message, setMessage] = useState('')

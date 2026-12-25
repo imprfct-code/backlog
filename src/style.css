@@ -6,7 +6,8 @@
   --line: #282330;
   --panel: #17131e;
   --rose: #ff9f98;
-  background: #0e0c14;
+  --page: #0e0c14;
+  background: var(--page);
   color: var(--ink);
   font: 14px/1.45 "Onest Variable", system-ui, sans-serif;
   font-synthesis: none;

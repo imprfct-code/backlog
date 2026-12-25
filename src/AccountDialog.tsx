@@ -7,6 +7,7 @@ import { Connection, sources, type ConnectionProps, type ImportSettings } from '
 type AccountProps = ConnectionProps & {
   user: User | null
   openImport: () => void
+  quickStart: () => void
   onAvatar: (avatar: string | null) => void
   onChange: (user: User | null) => void
 }
@@ -21,7 +22,7 @@ const titles = {
 
 type Mode = keyof typeof titles
 
-export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar, onChange }: AccountProps) {
+export function AccountDialog({ games, onDisconnect, user, openImport, quickStart, onAvatar, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
   const [username, setUsername] = useState(user?.username ?? '')
   const [name, setName] = useState(user?.name ?? '')
@@ -76,7 +77,10 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
 
   return (
     <form key={mode} className="stack" onSubmit={submit} aria-busy={busy}>
-      <h2 id="dialog-title">{titles[mode]}</h2>
+      <div className="row">
+        <h2 id="dialog-title">{titles[mode]}</h2>
+        {profile && <button type="button" className="link" onClick={quickStart}>Quick start</button>}
+      </div>
       {profile && user && <>
         <AvatarPicker user={user} games={games} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
         <div className="row">

@@ -43,7 +43,7 @@ function Source({id, title}: {id: number, title: string}) {
   )
 }
 
-export function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
+export default function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
   const backlog = games.filter(game => game.status === 'Backlog')
   const [pick, setPick] = useState(() => timed ? undefined : draw(backlog))
   const saved = timed ? plan : null

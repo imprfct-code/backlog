@@ -12,13 +12,13 @@ const routes: Record<Page, string> = {
   Statistics: '/statistics',
 }
 
-type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view'
+type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide'
 export type LibraryQuery = {
   params: URLSearchParams
   update: (changes: Partial<Record<LibraryKey, string>>) => void
 }
 
-const panels = ['account', 'import', 'random', 'time', 'plan', 'add', 'samples'] as const
+const panels = ['account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'samples'] as const
 type Dialog = typeof panels[number] | Game | {entry: GameInput}
 
 function readDialog(url: URL, games: Game[], plan: PlayPlan | null): Dialog | undefined {

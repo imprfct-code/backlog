@@ -3,8 +3,14 @@
   position: sticky;
   top: 0;
   margin-bottom: 22px;
-  background: #0e0c14f5;
-  backdrop-filter: blur(16px);
+}
+.library-controls::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 max(-40px, -4.8%) -12px;
+  background: linear-gradient(var(--page) calc(100% - 12px), transparent);
+  pointer-events: none;
 }
 .collection-top, .library-tabs, .library-filters, .bulk, .scopes, .game-progress, .trophies, .title-line, .game-open {
   display: flex;
@@ -216,7 +222,7 @@
   .collection-top .import svg { display: none; }
   .shelf .game { --cover: 86px; --indent: 100px; }
 }
-@media (max-height: 510px) { .library-controls { position: static; } }
+@media (max-height: 510px) { .library-controls { position: relative; } }
 .game-genre { margin-left: 4px; }
 .game-progress .stars { display: flex; align-items: center; gap: 4px; }
 .game-progress .stars svg { color: inherit; }

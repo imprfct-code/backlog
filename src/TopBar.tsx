@@ -7,12 +7,13 @@ export type Page = typeof pages[number]
 
 type Props = {
   page: Page
+  showPickers: boolean
   user?: User | null
   navigate: (page: Page) => void
   open: (dialog: 'account' | 'random' | 'time') => void
 }
 
-export function TopBar({page, user, navigate, open}: Props) {
+export function TopBar({page, showPickers, user, navigate, open}: Props) {
   return (
     <header className="topbar">
       <button className="brand" onClick={() => navigate(user ? 'Library' : 'Discover')}>
@@ -23,14 +24,16 @@ export function TopBar({page, user, navigate, open}: Props) {
           onClick={() => navigate(name)}>{name}</button>)}
       </nav>
       <div className="play-menu">
-        <button aria-label="Random pick" title="Random pick" onClick={() => open('random')}>
-          <Dices size={18}/>
-          <span>Random pick</span>
-        </button>
-        <button aria-label="Pick by time" title="Pick by time" onClick={() => open('time')}>
-          <Hourglass size={18}/>
-          <span>Pick by time</span>
-        </button>
+        {showPickers && <>
+          <button aria-label="Random pick" title="Random pick" onClick={() => open('random')}>
+            <Dices size={18}/>
+            <span>Random pick</span>
+          </button>
+          <button aria-label="Pick by time" title="Pick by time" onClick={() => open('time')}>
+            <Hourglass size={18}/>
+            <span>Pick by time</span>
+          </button>
+        </>}
         <button className="account" aria-label={user ? 'My account' : 'Sign in'} onClick={() => open('account')}>
           {user ? <Avatar user={user}/> :
             <><CircleUserRound size={19}/>Sign in</>}
