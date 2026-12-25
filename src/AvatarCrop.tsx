@@ -35,6 +35,19 @@ function jpeg(canvas: HTMLCanvasElement) {
   throw new Error('Could not resize this photo. Try another image.')
 }
 
+export async function profilePhoto(source: Blob) {
+  const image = await decode(source)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const side = Math.min(image.width, image.height)
+    canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size)
+    return jpeg(canvas)
+  } finally {
+    image.close()
+  }
+}
+
 export default function AvatarCrop({ source, cancel, accept }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ id: number, x: number, y: number } | null>(null)

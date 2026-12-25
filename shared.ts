@@ -1,9 +1,12 @@
 export type User = {
   id: string
   name: string
+  username: string
   email: string
   avatar?: string | null
 }
+
+export const usernamePattern = /^[a-z0-9_-]{3,30}$/
 
 export const platforms = ['Steam', 'PSN', 'Nintendo', 'Xbox', 'Epic Games', 'Other'] as const
 export type Platform = typeof platforms[number]

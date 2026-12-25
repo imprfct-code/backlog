@@ -17,15 +17,17 @@ type Props = {
   demo?: () => void
 }
 
-export function Landscape() {
+export function Landscape({url, isDusk}: {url: string, isDusk: boolean}) {
   const [spark, setSpark] = useState(0)
   return (
     <div className="landscape" aria-hidden="true">
-      <div className="scenery">
-        <div className="embers"/>
-        <div className="fire" onPointerDown={() => setSpark(n => n + 1)}>
-          {spark > 0 && <span key={spark}><Heart size={18} fill="currentColor"/></span>}
-        </div>
+      <div className="scenery" style={{backgroundImage: url ? 'url("' + url + '")' : 'none'}}>
+        {isDusk && <>
+          <div className="embers"/>
+          <div className="fire" onPointerDown={() => setSpark(n => n + 1)}>
+            {spark > 0 && <span key={spark}><Heart size={18} fill="currentColor"/></span>}
+          </div>
+        </>}
       </div>
     </div>
   )

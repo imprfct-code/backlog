@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, Heart, NotebookPen, Star, Trophy,
   Plus, Search, SlidersHorizontal, SquareCheck, Trash2, X,
@@ -47,6 +47,7 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
+  const filterButton = useRef<HTMLButtonElement>(null)
   const words = search.toLowerCase().trim().split(/\s+/)
   const platformChoices = new Set(games.map(game => game.platform))
   if (platform) platformChoices.add(platform)
@@ -73,11 +74,16 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
     }
   }, [games, selection])
 
+  const cancelSelection = useCallback(() => {
+    setSelection(null)
+    filterButton.current?.focus({preventScroll: true})
+  }, [])
+
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || document.querySelector('dialog[open], [role="combobox"][aria-expanded=true]')) return
       if (event.key === 'Escape') {
-        if (selection) setSelection(null)
+        if (selection) cancelSelection()
         else if (searchField.current === document.activeElement && searchField.current?.value) update({q: ''})
         else setFilters(false)
       }
@@ -90,14 +96,14 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
     }
     document.addEventListener('keydown', keydown)
     return () => document.removeEventListener('keydown', keydown)
-  }, [selection, update])
+  }, [selection, update, cancelSelection])
 
   async function change(ids: string[], choice: Choice) {
     setBusy(true)
     setError('')
     try {
       await setStatuses(ids, choice)
-      setSelection(null)
+      if (selection) cancelSelection()
     } catch (error) {
       setError((error as Error).message)
     } finally {
@@ -185,7 +191,7 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           <Dropdown className="sort-games" label="Sort games" options={sortOptions} value={order.value} onChange={sort => update({sort})}>
             <ArrowDownWideNarrow size={16}/><span>{order.label}</span>
           </Dropdown>
-          <button className="tool filters" aria-label="Filters" title="Filters" aria-expanded={filters}
+          <button className="tool filters" ref={filterButton} aria-label="Filters" title="Filters" aria-expanded={filters}
             onClick={() => setFilters(!filters)}><SlidersHorizontal size={16}/><span>Filters</span>{activeFilters || null}</button>
           <button className="tool import" aria-label="Import" onClick={importGames}><CloudDownload size={17}/>Import</button>
           <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
@@ -196,6 +202,10 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
             <Dropdown label="Genre" value={genre} onChange={genre => update({genre})}
               options={[{value: '', label: 'All genres'}, ...genres.map(value => ({value, label: value}))]}/>
             <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: ''})}>Reset</button>
+            {!selection && <button className="tool" disabled={!visible.length || busy}
+              onClick={() => {setFilters(false); setSelection(new Set())}}>
+              <SquareCheck size={16}/>Select games
+            </button>}
           </div>
         </div>
         <div className="library-tabs">
@@ -210,21 +220,20 @@ export function Library({ query, games, times, add, edit, remove, toggleFavorite
           <Dropdown label="Filter by status" className="mobile-status" value={scope} options={scopes} onChange={setScope}/>
           <button className="tool" aria-label="Favorites" title="Favorites" aria-pressed={favorites}
             onClick={() => update({favorites: favorites ? '' : '1'})}><Heart size={17} fill={favorites ? 'currentColor' : 'none'}/><span>Favorites</span></button>
-          <button className="tool" aria-label="Select games" title="Select games" aria-pressed={!!selection}
-            onClick={() => setSelection(selection ? null : new Set())}><SquareCheck size={16}/><span>Select</span></button>
           <button className="tool" aria-label="Board" title="Group by status and drag games" aria-pressed={board}
             onClick={() => update({view: board ? '' : 'board'})}><Columns3 size={16}/><span>Board</span></button>
         </div>
-        {selection && <div className="bulk">
-          <strong>{selection.size} selected</strong>
-          <button onClick={() => setSelection(new Set(visible.map(game => game.id)))}>Select all {visible.length}</button>
+        {selection && <div className="bulk" role="group" aria-label="Bulk actions">
+          <strong aria-live="polite">{selection.size} selected</strong>
+          <button autoFocus onClick={() => setSelection(new Set(visible.map(game => game.id)))}>Select all {visible.length}</button>
           <StatusSelect label="Set status for selected games" disabled={!selection.size || busy} value=""
             onChange={value => change([...selection], value as Choice)}>Set status</StatusSelect>
           <button className="btn danger" aria-label="Remove selected games" disabled={!selection.size || busy}
             onClick={() => remove(games.filter(game => selection.has(game.id)))}>
             <Trash2 size={14}/>Remove
           </button>
-          <button className="icon-btn" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={16}/></button>
+          <button className="icon-btn" aria-label="Cancel selection" title="Cancel selection"
+            onClick={cancelSelection}><X size={16}/></button>
         </div>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}

@@ -7,6 +7,7 @@ import { newGame } from './games'
 const routes: Record<Page, string> = {
   Discover: '/discover',
   Library: '/library',
+  Wishlist: '/wishlist',
   'Tier list': '/tier-list',
   Statistics: '/statistics',
 }
@@ -36,11 +37,13 @@ function removeDialog(url: URL) {
   for (const key of ['panel', 'game', 'app']) url.searchParams.delete(key)
 }
 
-export function useNavigation(games: Game[], plan: PlayPlan | null) {
+export function useNavigation(games: Game[], plan: PlayPlan | null, username?: string) {
   const [url, setUrl] = useState(() => new URL(location.href))
   const [shareId, setShareId] = useState<string | null>(null)
   const path = url.pathname.replace(/\/$/, '')
-  const publicId = /^\/tier\/([^/]+)$/.exec(path)?.[1]
+  const handle = /^\/tier-list\/([^/]+)$/.exec(path)?.[1].toLowerCase()
+  const oldId = /^\/tier\/([^/]+)$/.exec(path)?.[1]
+  const publicId = handle ?? oldId
   const page: Page = publicId ? 'Tier list' :
     (Object.keys(routes) as Page[]).find(name => routes[name] === path) ?? 'Discover'
 
@@ -51,16 +54,22 @@ export function useNavigation(games: Game[], plan: PlayPlan | null) {
   }, [])
 
   function navigate(next: Page, replace = false) {
-    const path = next === 'Tier list' && shareId ? '/tier/' + shareId : routes[next]
+    const path = next === 'Tier list' && username ? '/tier-list/' + username : routes[next]
     if (replace || history.state?.overlay) history.replaceState(null, '', path)
     else if (location.pathname + location.search !== path) history.pushState(null, '', path)
     setUrl(new URL(location.href))
     window.scrollTo(0, 0)
   }
 
-  function init(defaultPage: Page, ownTier: string | null, reset: boolean) {
+  function init(defaultPage: Page, ownTier: string | null, reset: boolean, owner?: string) {
     setShareId(ownTier)
     if (reset || location.pathname === '/') navigate(defaultPage, true)
+    else if (owner && (location.pathname === '/tier-list' || location.pathname === '/tier/' + ownTier)) {
+      const target = new URL(location.href)
+      target.pathname = '/tier-list/' + owner
+      history.replaceState(history.state, '', target)
+      setUrl(target)
+    }
   }
 
   function open(next?: Dialog) {
@@ -91,16 +100,16 @@ export function useNavigation(games: Game[], plan: PlayPlan | null) {
 
   const onVisibility = useCallback((id: string | null) => {
     setShareId(id)
-    if (!location.pathname.startsWith('/tier')) return
+    if (!username || !location.pathname.startsWith('/tier')) return
     const next = new URL(location.href)
-    next.pathname = id ? '/tier/' + id : routes['Tier list']
+    next.pathname = '/tier-list/' + username
     history.replaceState(history.state, '', next)
     setUrl(next)
-  }, [])
+  }, [username])
 
   return {
     page, init, navigate, onVisibility, open, dialog: readDialog(url, games, plan),
-    publicId: publicId !== shareId ? publicId : undefined,
+    publicId: handle ? (handle === username ? undefined : handle) : oldId === shareId ? undefined : oldId,
     libraryQuery: {params: url.searchParams, update: updateLibrary},
   }
 }

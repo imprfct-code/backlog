@@ -1,6 +1,6 @@
 import * as motion from 'motion/react-m'
-import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'react'
+import { ArrowLeft, ArrowRight, Check, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type TierRow } from '../shared'
 import { api } from './api'
 import { Dropdown } from './Dropdown'
@@ -26,7 +26,8 @@ const filters = [
   ...['Favorites', ...statuses].map(value => ({ value, label: value })),
 ]
 const guestKey = 'backlog.guest.tiers'
-const defaultRows = (): TierRow[] => ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+const defaultRows: TierRow[] = ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
 let pendingSave = Promise.resolve()
 
 function gameLabel(game: Pick<Game, 'title' | 'platform'>) {
@@ -52,7 +53,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [editing, setEditing] = useState<number>()
-  const [reset, setReset] = useState(false)
+  const [previous, setPrevious] = useState<TierRow[]>()
   const [selected, setSelected] = useState<Game>()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
@@ -63,10 +64,11 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   useEffect(() => {
     let active = true
     setSaved(undefined)
+    setPrevious(undefined)
     setError('')
     loadBoard(guest).then(({ rows, shareId }) => {
       if (!active) return
-      setSaved(rows.length ? rows : defaultRows())
+      setSaved(rows.length ? rows : defaultRows)
       setShareId(shareId)
       onVisibility(shareId)
     }).catch(() => {
@@ -99,6 +101,26 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     pendingSave = write
   }
 
+  function undo() {
+    if (!previous) return
+    setPrevious(undefined)
+    save(previous)
+  }
+
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!previous || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return
+    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+    if (document.querySelector('dialog[open], [role="combobox"][aria-expanded=true]')) return
+    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea'))) return
+    event.preventDefault()
+    undo()
+  })
+
+  useEffect(() => {
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   if (!saved) return error ? (
     <div className="row"><span className="error">{error}</span>
       <button className="link" onClick={() => setRetry(retry + 1)}>Try again</button>
@@ -108,21 +130,30 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   const library = new Map(games.map(game => [game.id, game]))
   const rows = saved.map(row => ({ ...row, ids: row.ids.filter(id => library.has(id)) }))
   const ranked = new Set(rows.flatMap(row => row.ids))
+  const isDefault = !ranked.size && rows.length === defaultRows.length &&
+    rows.every((row, index) => row.label === defaultRows[index].label)
   const search = query.trim().toLowerCase()
   const pool = games.filter(game => !ranked.has(game.id) && game.title.toLowerCase().includes(search) &&
     (filter === 'Favorites' ? game.favorite : !filter || game.status === filter))
+
+  function edit(next: TierRow[]) {
+    setPrevious(rows)
+    save(next)
+  }
 
   function rename(label: string) {
     if (editing === undefined) return
     const next = [...rows]
     next[editing] = { label, ids: rows[editing]?.ids ?? [] }
-    save(next)
+    edit(next)
     setEditing(undefined)
   }
 
   function move(id: string, tier: number, before?: string) {
     if (id === before || (tier === -1 && !ranked.has(id))) return
-    save(rows.map((row, index) => {
+    const current = rows[tier]?.ids.indexOf(id) ?? -1
+    if (current >= 0 && rows[tier].ids[current + 1] === before) return
+    edit(rows.map((row, index) => {
       const ids = row.ids.filter(value => value !== id)
       if (tier === index) ids.splice(before ? ids.indexOf(before) : ids.length, 0, id)
       return { ...row, ids }
@@ -183,14 +214,19 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   return (
     <section className="tiers">
       <div className="tier-top row">
-        <span className="muted">Drag games or select a cover to rank it.</span>
+        <span className="muted">{guest ? 'Guest rankings stay on this device.' : shareId
+          ? local ? 'This link only works on this device.' : 'Share the address in your browser.'
+          : 'Only you can see this list. Publish to let friends view it.'}</span>
         <span role="status" className="muted">
           {error ? <span className="error">{error} <button className="link" onClick={() => save(rows)}>Retry</button></span>
             : saving ? 'Saving…' : ranked.size + ' of ' + games.length + ' ranked'}
         </span>
-        <button className="tier-action" onClick={() => setReset(true)}><RotateCcw size={14}/>Reset</button>
+        <button className="tier-action" disabled={!previous} onClick={undo} aria-keyshortcuts="Control+Z Meta+Z"
+          title="Undo last edit"><Undo2 size={15}/>Undo</button>
+        <button className="tier-action" disabled={isDefault} onClick={() => edit(defaultRows)}
+          title="Restore default tiers and unrank all games"><RotateCcw size={14}/>Reset</button>
         <button className="btn" aria-haspopup="dialog" onClick={() => setVisibilityOpen(true)}>
-          {shareId ? <><Globe size={15}/>Public</> : <><Lock size={15}/>Private</>}
+          {shareId ? <><Globe size={15}/>Public</> : <><Lock size={15}/>{guest ? 'Private' : 'Publish'}</>}
         </button>
       </div>
       <div className="tier-layout">
@@ -205,7 +241,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
                   </button>
                   {editing === index && <TierEditor row={row} save={rename} cancel={() => setEditing(undefined)}
                     remove={rows.length > 1 ? () => {
-                      save(rows.filter((_, i) => i !== index))
+                      edit(rows.filter((_, i) => i !== index))
                       setEditing(undefined)
                     } : undefined}/>}
                 </div>
@@ -257,16 +293,6 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
         }}/>}
 
       {selected && <ChooseRank game={selected} rows={rows} move={move} close={() => setSelected(undefined)}/>}
-
-      {reset && <Modal close={() => setReset(false)}>
-        <div className="stack">
-          <h2 id="dialog-title">Reset tier list?</h2>
-          <p>Restore the six default tiers and move all games to Unranked. Your library will stay the same.</p>
-          {shareId && <p className="muted">Your tier list will stay public.</p>}
-          <button className="btn danger" onClick={() => {save(defaultRows()); setReset(false)}}>Reset tier list</button>
-          <button className="link" onClick={() => setReset(false)}>Cancel</button>
-        </div>
-      </Modal>}
     </section>
   )
 }
@@ -280,7 +306,6 @@ type EditorProps = {
 
 function TierEditor({ row, save, cancel, remove }: EditorProps) {
   const [value, setValue] = useState(row?.label ?? '')
-  const [confirm, setConfirm] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -290,7 +315,7 @@ function TierEditor({ row, save, cancel, remove }: EditorProps) {
 
   function finish() {
     const label = value.trim()
-    if (!label || label === row?.label || confirm) cancel()
+    if (!label || label === row?.label) cancel()
     else save(label)
   }
 
@@ -301,7 +326,7 @@ function TierEditor({ row, save, cancel, remove }: EditorProps) {
       onKeyDown={event => { if (event.key === 'Escape') cancel() }}>
       {!row && <Plus size={15}/>}
       <textarea ref={input} rows={1} maxLength={32} aria-label="Tier name" placeholder="Tier name"
-        value={value} onChange={event => {setConfirm(false); setValue(event.target.value.replace(/\n/g, ' '))}}
+        value={value} onChange={event => setValue(event.target.value.replace(/\n/g, ' '))}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()
@@ -309,15 +334,9 @@ function TierEditor({ row, save, cancel, remove }: EditorProps) {
           }
         }}/>
       <div className="tier-editor-actions" onPointerDown={event => event.preventDefault()}>
-        {confirm && remove ? <>
-          <span>{row?.ids.length ? 'Remove tier and unrank its games?' : 'Remove tier?'}</span>
-          <button type="button" className="icon-btn" title="Confirm removal" aria-label="Confirm removal"
-            onClick={remove}><Check size={16}/></button>
-        </> : <>
-          <button className="icon-btn" title="Save tier" aria-label="Save tier" disabled={!value.trim()}><Check size={16}/></button>
-          {remove && <button type="button" className="icon-btn" title="Remove tier" aria-label="Remove tier"
-            onClick={() => {input.current?.focus({ preventScroll: true }); setConfirm(true)}}><Trash2 size={15}/></button>}
-        </>}
+        <button className="icon-btn" title="Save tier" aria-label="Save tier" disabled={!value.trim()}><Check size={16}/></button>
+        {remove && <button type="button" className="icon-btn" title="Remove tier and unrank its games" aria-label="Remove tier"
+          onClick={remove}><Trash2 size={15}/></button>}
         <button type="button" className="icon-btn" title="Cancel" aria-label="Cancel" onClick={cancel}><X size={16}/></button>
       </div>
     </form>
@@ -381,7 +400,6 @@ type VisibilityProps = {
 function VisibilityDialog({ published, onVisibility, close, signIn, ranked, saving, failed }: VisibilityProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   const action = published ? 'Unpublish tier list' : 'Publish tier list'
 
   async function confirm() {
@@ -411,9 +429,9 @@ function VisibilityDialog({ published, onVisibility, close, signIn, ranked, savi
           <button className="btn primary" onClick={() => {close(); signIn()}}>Sign in</button>
         </> : <>
           {published ? (
-            <p>Only you will see your rankings. The current public address will stop working, even if you publish again.</p>
+            <p>Only you will see your rankings. Your public address will be unavailable until you publish again.</p>
           ) : <>
-            <p>Anyone with the new address will see your display name, tiers, ranked games and platforms. The list updates as you edit it.</p>
+            <p>Anyone with this address will see your display name, tiers, ranked games and platforms. The list updates as you edit it.</p>
             {!ranked && <p className="muted">Rank at least one game before publishing.</p>}
             {failed && <p className="error">Save your rankings before publishing.</p>}
           </>}

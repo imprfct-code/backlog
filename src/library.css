@@ -48,7 +48,8 @@
 .filter-slot[inert] { grid-template-rows: 0fr; }
 .library-filters { gap: 10px; min-height: 0; overflow: hidden; }
 .library-filters .dropdown { margin-block: 8px; max-width: 205px; height: 36px; font-size: 13px; }
-.library-filters .link { padding-inline: 6px; font-size: 13px; }
+.library-filters .link { flex: none; padding-inline: 6px; font-size: 13px; }
+.library-filters .tool { flex: none; margin-left: auto; white-space: nowrap; }
 .bulk { padding: 8px 0; gap: 15px; font-size: 13px; flex-wrap: wrap; }
 .bulk strong { color: var(--rose); font-weight: 540; }
 .bulk .dropdown { margin-left: auto; width: 140px; height: 36px; font-size: 13px; }
@@ -199,6 +200,9 @@
   .collection-top .sort-games { padding-inline: 9px; gap: 1px; }
   .collection-top .sort-games span { display: none; }
   .collection-top h2 { font-size: 22px; }
+  .library-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+  .library-filters .dropdown { max-width: none; }
+  .library-filters .link { justify-self: start; height: 36px; }
   .bulk { display: grid; grid-template-columns: 1fr auto 30px; gap: 6px 12px; }
   .bulk .dropdown { grid-row: 2; width: 100%; }
   .bulk .btn { grid-column: 2 / -1; grid-row: 2; }

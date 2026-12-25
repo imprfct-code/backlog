@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
-import type { User } from '../shared.ts'
+import { usernamePattern, type User } from '../shared.ts'
 import { avatarFor, registerAvatars } from './avatars.ts'
 
 const name = z.string().trim().min(1).max(50)
@@ -12,9 +12,40 @@ const password = z.string().min(10).max(256)
 const currentPassword = z.string().min(1).max(256)
 const registration = z.strictObject({ name, email, password })
 const login = z.strictObject({ email, password: currentPassword })
-const update = registration.partial().extend({ currentPassword: currentPassword.optional() })
+const update = registration.partial().extend({
+  username: z.string().trim().toLowerCase().regex(usernamePattern).optional(),
+  currentPassword: currentPassword.optional(),
+})
 const deletion = z.strictObject({ currentPassword })
 const sessionDuration = 30 * 24 * 60 * 60 * 1000
+
+function availableUsername(db: DatabaseSync, name: string) {
+  const slug = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-').slice(0, 30).replace(/^[-_]+|[-_]+$/g, '')
+  const base = slug.length >= 3 ? slug : 'player'
+  const taken = db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE')
+  let candidate = base
+  while (taken.get(candidate)) candidate = base.slice(0, 21) + '-' + randomUUID().slice(0, 8)
+  return candidate
+}
+
+function migrateUsernames(db: DatabaseSync) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const columns = db.prepare('PRAGMA table_info(users)').all()
+    if (!columns.some(column => column.name === 'username')) {
+      db.exec('ALTER TABLE users ADD COLUMN username TEXT COLLATE NOCASE')
+    }
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_by_username ON users(username COLLATE NOCASE)')
+    const missing = db.prepare('SELECT id, name FROM users WHERE username IS NULL ORDER BY rowid').all()
+    const assign = db.prepare('UPDATE users SET username = ? WHERE id = ?')
+    for (const user of missing) assign.run(availableUsername(db, user.name as string), user.id)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
 
 function hashPassword(password: string, salt = randomBytes(16).toString('hex')) {
   const options = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }
@@ -58,6 +89,7 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      username TEXT NOT NULL COLLATE NOCASE,
       email TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL
     );
@@ -69,6 +101,8 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions(user_id);
   `)
 
+  migrateUsernames(db)
+
   const limit = rateLimit({
     limit: 20,
     windowMs: 10 * 60 * 1000,
@@ -77,7 +111,7 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     message: { error: 'Too many attempts. Please try again in 10 minutes.' },
   })
   const lookup = db.prepare(`
-    SELECT users.id, name, email FROM users JOIN sessions ON sessions.user_id = users.id
+    SELECT users.id, name, username, email FROM users JOIN sessions ON sessions.user_id = users.id
     WHERE sessions.id = ? AND expires_at > ?
   `)
 
@@ -123,9 +157,10 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     }
 
     const digest = await hashPassword(data.password)
-    const user = { id: randomUUID(), name: data.name, email: data.email }
-    const result = db.prepare('INSERT OR IGNORE INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)')
-      .run(user.id, user.name, user.email, digest)
+    const user = { id: randomUUID(), name: data.name, username: availableUsername(db, data.name), email: data.email }
+    const result = db.prepare(`
+      INSERT OR IGNORE INTO users (id, name, username, email, password_hash) VALUES (?, ?, ?, ?, ?)
+    `).run(user.id, user.name, user.username, user.email, digest)
     if (!result.changes) {
       res.status(409).json({ error: 'That email is already in use.' })
       return
@@ -144,7 +179,7 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     const digest = row?.password_hash as string | undefined
     const valid = await matchesPassword(data.password, digest)
     const user = valid && digest && db
-      .prepare('SELECT id, name, email FROM users WHERE email = ? AND password_hash = ?')
+      .prepare('SELECT id, name, username, email FROM users WHERE email = ? AND password_hash = ?')
       .get(data.email, digest) as User | undefined
     if (!user) {
       res.status(401).json({ error: 'Incorrect email or password.' })
@@ -169,8 +204,12 @@ export function registerAuth(app: Express, db: DatabaseSync) {
   }
 
   app.patch('/api/account', requireUser, limit, async (req, res) => {
-    const { data } = update.safeParse(req.body)
-    if (!data || !(data.name || data.email || data.password)) {
+    const { data, error } = update.safeParse(req.body)
+    if (error?.issues.some(issue => issue.path[0] === 'username')) {
+      res.status(400).json({ error: 'Use 3 to 30 letters, numbers, underscores or hyphens for your username.' })
+      return
+    }
+    if (!data || !(data.name || data.username || data.email || data.password)) {
       res.status(400).json({ error: 'Check your account details and try again.' })
       return
     }
@@ -185,11 +224,14 @@ export function registerAuth(app: Express, db: DatabaseSync) {
     const digest = data.password ? await hashPassword(data.password) : null
     if (!stillSignedIn(req, res)) return
     const updated = db.prepare(`
-      UPDATE OR IGNORE users SET name = coalesce(?, name), email = coalesce(?, email),
-      password_hash = coalesce(?, password_hash) WHERE id = ? RETURNING id, name, email
-    `).get(data.name ?? null, data.email ?? null, digest, user.id) as User | undefined
+      UPDATE OR IGNORE users SET name = coalesce(?, name), username = coalesce(?, username),
+      email = coalesce(?, email), password_hash = coalesce(?, password_hash)
+      WHERE id = ? RETURNING id, name, username, email
+    `).get(data.name ?? null, data.username ?? null, data.email ?? null, digest, user.id) as User | undefined
     if (!updated) {
-      res.status(409).json({ error: 'That email is already in use.' })
+      const taken = data.username && db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE AND id <> ?')
+        .get(data.username, user.id)
+      res.status(409).json({ error: taken ? 'That username is already in use.' : 'That email is already in use.' })
       return
     }
     if (sensitive) {

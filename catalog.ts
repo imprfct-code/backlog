@@ -1,7 +1,8 @@
+import { upcoming } from './upcoming.ts'
 import type { CatalogGame, GameInput } from './shared.ts'
 
 export function validCover(value: string) {
-  if (!value || catalog.some(game => game.cover === value)) return true
+  if (!value || catalog.some(game => game.cover === value) || upcoming.some(game => game.cover === value)) return true
   if (!URL.canParse(value)) return false
   const url = new URL(value)
   return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
@@ -13,7 +14,8 @@ function game(appId: number, title: string, hours: number, genre: string): Catal
 }
 
 export function catalogId(game: Pick<GameInput, 'cover' | 'title'>) {
-  return catalog.find(entry => entry.cover === game.cover || entry.title === game.title)?.appId
+  const match = (entry: Pick<GameInput, 'title' | 'cover'>) => entry.cover === game.cover || entry.title === game.title
+  return catalog.find(match)?.appId ?? upcoming.find(match)?.appId
 }
 
 export const catalog: CatalogGame[] = [

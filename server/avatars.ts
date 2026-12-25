@@ -11,9 +11,8 @@ const avatarInput = z.union([
   z.strictObject({ gameId: z.string().min(1).max(128) }),
 ])
 const prefix = 'data:image/jpeg;base64,'
-const maxBytes = 256 * 1024
 
-function decodeImage(value: string) {
+export function decodeImage(value: string, maxBytes = 256 * 1024) {
   if (!value.startsWith(prefix)) return null
   const encoded = value.slice(prefix.length)
   if (encoded.length > 4 * Math.ceil(maxBytes / 3)) return null

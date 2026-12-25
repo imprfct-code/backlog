@@ -4,12 +4,13 @@ import type { Express } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { catalog, catalogId, validCover } from '../catalog.ts'
-import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
+import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type PlayPlan, type Review } from '../shared.ts'
 import { requireUser } from './auth.ts'
 import { readPlan } from './plan.ts'
 import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
 import { fetchSteam, parseSteam } from './steam.ts'
 import { removeFromTiers } from './tiers.ts'
+import { removeOwnedWish } from './wishlist.ts'
 
 const reviewInput = z.strictObject({
   text: z.string().trim().min(1).max(4000),
@@ -146,6 +147,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
 
   function save(userId: string, game: Game) {
     upsert.run(userId, game.id, JSON.stringify(game))
+    removeOwnedWish(db, userId, game)
   }
 
   const feed = db.prepare(`
@@ -187,7 +189,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       id: randomUUID(),
       createdAt: Date.now(),
     })
-    save(res.locals.user.id, game)
+    transaction(() => save(res.locals.user.id, game))
     res.status(201).json({ game })
   })
 
@@ -248,11 +250,37 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       review: updateReview(data.review, previous.review),
       statusMode: data.statusMode ?? (data.status ? 'manual' : previous.statusMode),
     })
-    save(userId, game)
+    transaction(() => save(userId, game))
     res.json({ game })
   })
 
-  function deleteGames(userId: string, ids: Set<string>) {
+  function removeGames(userId: string, games: Game[]) {
+    if (!games.length) return
+    const ids = new Set(games.map(game => game.id))
+    for (const game of games) {
+      const entry = catalogId(game)
+      if (entry) exclude.run(userId, 'Catalog', String(entry))
+      if (game.externalId) exclude.run(userId, game.platform, game.externalId)
+      if (game.psnPlayId) exclude.run(userId, game.platform, game.psnPlayId)
+      remove.run(userId, game.id)
+    }
+    removeFromTiers(db, userId, ids)
+    db.prepare('DELETE FROM avatars WHERE user_id = ? AND game_id IN (SELECT value FROM json_each(?))')
+      .run(userId, JSON.stringify([...ids]))
+
+    const row = db.prepare('SELECT plan FROM play_plans WHERE user_id = ?').get(userId)
+    if (!row) return
+    const plan: PlayPlan = JSON.parse(row.plan as string)
+    const steps = plan.steps.filter(step => !ids.has(step.id))
+    if (steps.length === plan.steps.length) return
+    if (steps.length) {
+      db.prepare('UPDATE play_plans SET plan = ? WHERE user_id = ?').run(JSON.stringify({ ...plan, steps }), userId)
+    } else {
+      db.prepare('DELETE FROM play_plans WHERE user_id = ?').run(userId)
+    }
+  }
+
+  function deleteGamesById(userId: string, ids: Set<string>) {
     return transaction(() => {
       const games: Game[] = []
       for (const id of ids) {
@@ -260,14 +288,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
         if (!row) return false
         games.push(readGame(row))
       }
-      for (const game of games) {
-        const entry = catalogId(game)
-        if (entry) exclude.run(userId, 'Catalog', String(entry))
-        if (game.externalId) exclude.run(userId, game.platform, game.externalId)
-        if (game.psnPlayId) exclude.run(userId, game.platform, game.psnPlayId)
-        remove.run(userId, game.id)
-      }
-      removeFromTiers(db, userId, ids)
+      removeGames(userId, games)
       return true
     })
   }
@@ -278,7 +299,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Select between 1 and 20,000 games.' })
       return
     }
-    if (!deleteGames(res.locals.user.id, new Set(data.ids))) {
+    if (!deleteGamesById(res.locals.user.id, new Set(data.ids))) {
       res.status(404).json({ error: 'One or more games were not found.' })
       return
     }
@@ -286,7 +307,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
   })
 
   app.delete('/api/games/:id', requireUser, (req, res) => {
-    if (!deleteGames(res.locals.user.id, new Set([String(req.params.id)]))) {
+    if (!deleteGamesById(res.locals.user.id, new Set([String(req.params.id)]))) {
       res.status(404).json({ error: 'Game not found.' })
       return
     }
@@ -325,9 +346,15 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Select Steam or PSN.' })
       return
     }
+    const userId = res.locals.user.id
     transaction(() => {
-      disconnect.run(res.locals.user.id, data)
-      detach.run(res.locals.user.id, data)
+      disconnect.run(userId, data)
+      if (req.query.removeGames === '1') {
+        const attached = list(userId).filter(game => game.platform === data && game.externalId && !game.detached)
+        removeGames(userId, attached)
+      } else {
+        detach.run(userId, data)
+      }
     })
     res.sendStatus(204)
   })

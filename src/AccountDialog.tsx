@@ -23,6 +23,8 @@ type Mode = keyof typeof titles
 
 export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
+  const [username, setUsername] = useState(user?.username ?? '')
+  const [name, setName] = useState(user?.name ?? '')
   const [email, setEmail] = useState(user?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -30,6 +32,7 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
   const [message, setMessage] = useState('')
   const profile = mode === 'profile'
   const deleting = mode === 'delete'
+  const changed = name.trim() !== user?.name || username !== user?.username || email.trim().toLowerCase() !== user?.email
   const changingEmail = profile && email.trim().toLowerCase() !== user?.email
 
   useEffect(() => {
@@ -37,12 +40,16 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
     api<ImportSettings>('/api/import')
       .then(data => setProfiles(data.profiles))
       .catch(err => setError(err.message))
-  }, [user])
+  }, [user?.id])
 
   function show(next: Mode) {
     setMessage('')
     setError('')
-    if (user) setEmail(user.email)
+    if (user) {
+      setName(user.name)
+      setUsername(user.username)
+      setEmail(user.email)
+    }
     setMode(next)
   }
 
@@ -61,6 +68,7 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (profile && !changed) return
     const body = Object.fromEntries(new FormData(event.currentTarget))
     if (!user) return request(`/api/${mode}`, 'POST', body)
     return request('/api/account', deleting ? 'DELETE' : 'PATCH', body)
@@ -80,10 +88,10 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
           <p className="muted">No profiles linked yet.</p>}
         {profiles && sources.map(source => (
           <Connection key={source} source={source} profile={profiles[source]} games={games}
-            busy={busy} setBusy={setBusy} onDisconnect={() => {
+            busy={busy} setBusy={setBusy} onDisconnect={(_, removed) => {
               setProfiles({...profiles, [source]: undefined})
-              setMessage(source + ' disconnected. Your games are still in your library.')
-              onDisconnect(source)
+              setMessage(source + ' disconnected. ' + (removed ? 'Imported games deleted.' : 'Your games are still in your library.'))
+              onDisconnect(source, removed)
             }}/>
         ))}
       </>}
@@ -92,9 +100,16 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
       {(profile || mode === 'register') && (
         <label className="field">
           Display name
-          <input name="name" autoComplete="nickname" defaultValue={user?.name} required maxLength={50} />
+          <input name="name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} required maxLength={50} />
         </label>
       )}
+      {profile && <label className="field">Public username
+        <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          required minLength={3} maxLength={30} pattern="[a-z0-9_\-]{3,30}"
+          title="Use 3 to 30 letters, numbers, underscores or hyphens"
+          value={username} onChange={event => setUsername(event.target.value.toLowerCase())}/>
+        <span className="muted">Tier list address /tier-list/{username}</span>
+      </label>}
       {(!user || profile) && (
         <label className="field">
           Email
@@ -118,9 +133,9 @@ export function AccountDialog({ games, onDisconnect, user, openImport, onAvatar,
         </label>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="submit" className={deleting ? 'btn danger' : 'btn primary'} disabled={busy}>
+      {(!profile || changed) && <button type="submit" className={deleting ? 'btn danger' : 'btn primary'} disabled={busy}>
         {busy ? 'Please wait…' : profile ? 'Save changes' : titles[mode]}
-      </button>
+      </button>}
       {!user ? (
         <button type="button" className="link" disabled={busy}
           onClick={() => show(mode === 'login' ? 'register' : 'login')}>

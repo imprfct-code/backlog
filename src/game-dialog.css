@@ -115,6 +115,11 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 .editor-actions { border-top: 1px solid var(--line); padding-top: 18px; }
 .editor-actions .icon-btn { width: 40px; height: 40px; }
 .editor-actions button[aria-label="Remove game"]:hover { color: var(--rose); }
+.search-game { display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.search-game .wish-toggle { flex: 0 0 40px; height: 40px; }
+.search-game .wish-toggle > svg { margin: 0; color: inherit; }
+.wish-toggle[aria-pressed=true] { color: var(--rose); }
+.editor-toggles { gap: 0; }
 @media (max-width: 480px) {
   .editor-heading { grid-template-columns: 30% minmax(0, 1fr); gap: 15px; }
   .editor-title { font-size: 22px; }
@@ -123,6 +128,8 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 @media (max-width: 370px) {
   .game-editor .editor-selects { grid-template-columns: minmax(0, 1fr); }
   .editor-playtime input { width: 5ch; }
+  .editor-actions { gap: 4px; }
+  .editor-actions .icon-btn { width: 32px; }
   .editor-actions button.row span { display: none; }
   .editor-actions button.row { min-width: 32px; }
 }

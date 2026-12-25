@@ -1,8 +1,10 @@
 import { LazyMotion, MotionConfig } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { X } from 'lucide-react'
 import { TopBar } from './TopBar'
+import { useBackground } from './Background'
+import { useWishlist } from './useWishlist'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { resolveStatus, type Game, type GameInput, type GameTimes, type PlayPlan, type Status, type User } from '../shared'
@@ -13,7 +15,6 @@ import { Modal } from './ui'
 import { clearGuestRankings, PublicTierList, TierList } from './TierList'
 import { Feed } from './Feed'
 import { Library, Stats } from './Library'
-import { GameDialog } from './GameDialog'
 import { PinnedPlan, PlanBar } from './PlayPlan'
 import { Picker } from './Picker'
 import { AccountDialog } from './AccountDialog'
@@ -25,6 +26,8 @@ import './style.css'
 type Session = {user: User | null}
 type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null}
 const guestPlanKey = 'backlog.guest.plan'
+const GameDialog = lazy(() => import('./GameDialog'))
+const Wishlist = lazy(() => import('./Wishlist'))
 
 function prunePlan(plan: PlayPlan | null, games: Game[]) {
   if (!plan) return null
@@ -83,29 +86,30 @@ function ConfirmRemoval({games, close, confirm}: {games: Game[], close: () => vo
 function App() {
   const [session, setSession] = useState<Session>()
   const [games, setGames] = useState<Game[]>([])
+  const wishes = useWishlist(session && (session.user?.id ?? null))
   const [plan, setPlan] = useState<PlayPlan | null>(null)
   const [hidden, setHidden] = useState<number[]>([])
   const [failure, setFailure] = useState(false)
-  const {page, dialog, open, navigate, onVisibility, publicId, init, libraryQuery} = useNavigation(games, plan)
+  const user = session?.user
+  const background = useBackground(user?.id)
+  const {page, dialog, open, navigate, onVisibility, publicId, init, libraryQuery} = useNavigation(games, plan, user?.username)
   const [removing, setRemoving] = useState<Game[]>()
   const [notice, setNotice] = useState('')
   const [revision, setRevision] = useState(0)
-  const user = session?.user
   const {times, retryTimes} = useTimes(games)
 
   async function openLibrary(next: Session, reset = false) {
     setSession(undefined)
-    const library = next.user ? await api<LibraryData>('/api/games')
-      : {
-          games: guestGames(),
-          shareId: null,
-          hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
-          plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
-        }
+    const library = next.user ? await api<LibraryData>('/api/games') : {
+      games: guestGames(),
+      shareId: null,
+      hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
+      plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
+    }
     setPlan(prunePlan(library.plan, library.games))
     setGames(library.games)
     setHidden(library.hidden)
-    init(next.user ? 'Library' : 'Discover', library.shareId, reset)
+    init(next.user ? 'Library' : 'Discover', library.shareId, reset, next.user?.username)
     setSession(next)
   }
 
@@ -124,9 +128,20 @@ function App() {
     setRevision(value => value + 1)
   }
 
-  function disconnect(source: Source) {
-    setGames(current => current.map(game =>
-      game.platform === source && game.externalId ? {...game, detached: true} : game))
+  function disconnect(source: Source, removed: boolean) {
+    const attached = (game: Game) => game.platform === source && game.externalId && !game.detached
+    if (!removed) {
+      setGames(current => current.map(game => attached(game) ? {...game, detached: true} : game))
+      return
+    }
+    forgetGames(games.filter(attached))
+  }
+
+  async function addGame(data: GameInput) {
+    const game = user ? (await api<{game: Game}>('/api/games', 'POST', data)).game
+      : resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
+    replace([game, ...games])
+    wishes.acquired([game])
   }
 
   async function savePlan(next: PlayPlan | null) {
@@ -160,6 +175,7 @@ function App() {
     const apply = (items: Game[]) => items.map(item => item.id === game.id ? saved : item)
     if (user) setGames(apply)
     else replace(apply(games))
+    if (changes.title || changes.platform) wishes.acquired([saved])
   }
   async function setStatuses(ids: string[], status: Status | 'auto') {
     if (user) {
@@ -181,9 +197,7 @@ function App() {
       await update(existing, data)
       if (page === 'Discover') setRevision(value => value + 1)
     } else {
-      const game = user ? (await api<{game: Game}>('/api/games', 'POST', data)).game
-        : resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
-      replace([game, ...games])
+      await addGame(data)
       if (page !== 'Tier list') showLibrary()
     }
     setNotice(existing ? 'Changes saved' : data.title + ' added')
@@ -195,6 +209,14 @@ function App() {
       if (ids.size === 1) await api('/api/games/' + selected[0].id, 'DELETE')
       else await api('/api/games/delete', 'POST', {ids: [...ids]})
     } else clearGuestRankings(ids)
+    forgetGames(selected)
+    setRemoving(undefined)
+    if (dialog) open()
+    setNotice(ids.size === 1 ? 'Game removed' : ids.size + ' games removed')
+  }
+
+  function forgetGames(selected: Game[]) {
+    const ids = new Set(selected.map(game => game.id))
     const excluded = new Set(hidden)
     for (const game of selected) {
       const id = catalogId(game)
@@ -206,10 +228,7 @@ function App() {
     if (user?.avatar && selected.some(game => game.cover === user.avatar)) {
       api<Session>('/api/session').then(setSession).catch(() => setNotice('Could not refresh your avatar.'))
     }
-    setRemoving(undefined)
     if (page === 'Discover') setRevision(value => value + 1)
-    if (dialog) open()
-    setNotice(ids.size === 1 ? 'Game removed' : ids.size + ' games removed')
   }
 
   if (failure) return (
@@ -223,13 +242,15 @@ function App() {
   const close = () => open()
   const add = () => open('add')
   const hasSamples = !user && games.some(game => game.id.startsWith('sample-'))
+  const showScene = page === 'Library' || page === 'Discover'
 
   return (
     <>
-      <div className="sky" data-library={page === 'Library'} data-scene={page === 'Library' || page === 'Discover'}>
-        <Landscape/>
+      <div className="sky" data-plain={!background.url} data-library={page === 'Library'} data-scene={showScene}>
+        <Landscape url={background.url} isDusk={background.isDusk}/>
         <TopBar user={user} page={page} open={open} navigate={navigate}/>
-        {(page === 'Library' || page === 'Discover') && <NowPlaying key={page} games={games}
+        {showScene && background.control}
+        {showScene && <NowPlaying key={page} games={games}
           discover={page === 'Discover'} times={times ?? {}} featured={catalog.filter(entry => !hidden.includes(entry.appId))}
           open={entry => open('id' in entry ? entry : games.find(g => catalogId(g) === entry.appId) ?? {entry: newGame(entry)})}
           start={game => setStatuses([game.id], 'Playing')} add={add}
@@ -240,6 +261,17 @@ function App() {
         {page === 'Library' && plan && <PlanBar plan={plan} games={games} open={() => open('plan')}/>}
         {page === 'Discover' ? <Feed key={revision} guest={!user} games={games} hidden={hidden} times={times ?? {}}
           openLibrary={() => navigate('Library')} edit={open} add={entry => open({entry: newGame(entry)})}/> :
+          page === 'Wishlist' ? <Suspense fallback={<p className="muted">Loading wishlist…</p>}>
+            {wishes.failed ? <div className="row">
+              <p role="alert">Could not load your wishlist.</p>
+              <button className="link" onClick={wishes.retry}>Try again</button>
+            </div> : wishes.loading ? <p role="status">Loading wishlist…</p> :
+            <Wishlist games={games} hidden={hidden} wishlist={wishes.items} change={wishes.change} acquire={async wish => {
+              const entry = catalog.find(item => item.appId === wish.appId)
+              await addGame(newGame(entry ?? wish))
+              setNotice(wish.title + ' moved to your library')
+            }}/>}
+          </Suspense> :
           page === 'Tier list' ? <TierList onVisibility={onVisibility} guest={!user} games={games} add={add} signIn={() => open('account')}/> :
           page === 'Statistics' ? <Stats games={games}/> :
             <Library key={page + revision} query={libraryQuery} games={games} add={add} edit={open} importGames={() => open('import')}
@@ -257,14 +289,18 @@ function App() {
           }}/>}
           {dialog === 'import' && <ImportDialog games={games} onDisconnect={disconnect} guest={!user} signIn={() => open('account')} finish={result => {
             setGames(result.games)
+            wishes.acquired(result.games)
             showLibrary()
             setNotice(result.added + ' added, ' + result.updated + ' updated' + (result.skipped ? ', ' + result.skipped + ' skipped' : ''))
           }}/>}
           {(dialog === 'add' || typeof dialog === 'object') &&
-            <GameDialog game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
-              initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}
-              times={times ?? {}}
-              guest={!user} hidden={hidden} save={save} remove={setRemoving}/>}
+            <Suspense fallback={<p className="muted">Loading game…</p>}>
+              <GameDialog game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
+                initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}
+                times={times ?? {}}
+                guest={!user} hidden={hidden} save={save} remove={setRemoving} update={update} close={close}
+                games={games} wishlist={wishes.items} changeWish={wishes.change}/>
+            </Suspense>}
           {(dialog === 'time' || dialog === 'random') &&
             <Picker games={games} times={times} retryTimes={retryTimes} timed={dialog === 'time'}
               edit={open} add={add} start={startPlaying} plan={plan} pin={savePlan}/>}

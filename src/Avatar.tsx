@@ -37,14 +37,14 @@ function normalize(value: string) {
 function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {busy: boolean, save: (choice: Choice) => void}) {
   const [covers, setCovers] = useState(false)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string>()
+  const [preview, setPreview] = useState<string>()
   const search = covers ? 'Find a cover' : 'Find a character or game'
   const options = covers ? games.filter(game => game.cover).map(game => ({
     id: game.id, url: game.cover, name: game.title, game: game.platform,
   })) : characters
   const term = normalize(query)
   const matches = options.filter(item => normalize(item.name + ' ' + item.game).includes(term))
-  const current = matches.find(item => item.id === selected) ?? matches.find(item => item.url === user.avatar) ?? matches[0]
+  const current = matches.find(item => item.id === preview) ?? matches.find(item => item.url === user.avatar) ?? matches[0]
 
   return <>
     <div className="avatar-tools">
@@ -65,14 +65,17 @@ function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {bus
       </div>
     </div>
     <div className="avatar-gallery">
-      <div key={search + term} className="avatar-options" role="group" aria-label={covers ? 'Game covers' : 'Characters'}>
+      <div key={search + term} className="avatar-options" role="group" aria-label={covers ? 'Game covers' : 'Characters'}
+        onPointerLeave={() => setPreview(undefined)} onBlur={() => setPreview(undefined)}>
         {matches.map(item => (
           <button type="button" key={item.id} title={item.name + (covers ? '' : ' from ' + item.game)}
             aria-label={covers ? 'Use cover of ' + item.name : item.name}
-            aria-pressed={item === current} disabled={busy} onClick={() => setSelected(item.id)}>
+            aria-pressed={item.url === user.avatar} disabled={busy}
+            onPointerEnter={() => setPreview(item.id)} onFocus={() => setPreview(item.id)}
+            onClick={() => save(covers ? {gameId: item.id} : {preset: item.id})}>
             <span>
               <Cover game={{cover: item.url, title: item.name}}/>
-              {item === current && <Check size={16}/>}
+              {item.url === user.avatar && <Check size={16}/>}
             </span>
             <span>{item.name}</span>
           </button>
@@ -82,10 +85,9 @@ function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {bus
       {current && <div className="avatar-preview">
         <span className="avatar-art"><Cover game={{cover: current.url, title: current.name}}/></span>
         <div aria-live="polite"><h3>{current.name}</h3><p className="muted">{current.game}</p></div>
-        <button type="button" className="btn primary" disabled={busy || user.avatar === current.url}
-          onClick={() => save(covers ? {gameId: current.id} : {preset: current.id})}>
-          {user.avatar === current.url ? 'In use' : 'Use avatar'}
-        </button>
+        <span className="avatar-example" aria-hidden="true">
+          <Avatar user={{...user, avatar: current.url}}/>{user.name}
+        </span>
       </div>}
     </div>
   </>
@@ -125,7 +127,8 @@ export function AvatarPicker({user, games, profiles, onAvatar, openImport}: Prop
     try {
       const response = await fetch('/api/import/' + platform + '/avatar')
       if (!response.ok) throw new Error((await response.json()).error)
-      setSource(await response.blob())
+      const {profilePhoto} = await import('./AvatarCrop')
+      await save({image: await profilePhoto(await response.blob())})
     } catch (error) {
       setError((error as Error).message)
     } finally { setBusy(false) }

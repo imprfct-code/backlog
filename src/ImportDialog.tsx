@@ -71,10 +71,10 @@ export function ImportDialog({guest, signIn, finish, games, onDisconnect}: Props
           </div>
           {settings && <>
             <Connection key={platform} source={platform} profile={linked} games={games} busy={busy} setBusy={setBusy}
-              onDisconnect={() => {
+              onDisconnect={(source, removed) => {
                 setSettings({...settings, profiles: {...settings.profiles, [platform]: undefined}})
-                setMessage(platform + ' disconnected. Your games are still in your library.')
-                onDisconnect(platform)
+                setMessage(source + ' disconnected. ' + (removed ? 'Imported games deleted.' : 'Your games are still in your library.'))
+                onDisconnect(source, removed)
               }}/>
             {message && <p role="status" className="muted">{message}</p>}
             {online ? <div className="row">

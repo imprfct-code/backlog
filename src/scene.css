@@ -1,3 +1,5 @@
+.sky[data-plain=true] { background: #09090c; }
+.sky[data-plain=true] .landscape::after { background: linear-gradient(transparent 50%, #0e0c14); }
 .sky {
   position: relative;
   isolation: isolate;
@@ -14,13 +16,14 @@
   left: 67%;
   right: auto;
   transform: translate(-67%, -52%);
-  background: url(/dusk.webp) center / cover;
+  background: center / cover;
+  min-height: 100%;
 }
 .landscape::after {
   content: "";
   pointer-events: none;
-  background: linear-gradient(90deg, #100d18c9 0%, #140c1a80 34%, transparent 65%),
-    linear-gradient(#0f0c17ed, #100d1840 32%, transparent 55%, #0e0c14 100%);
+  background: linear-gradient(#0f0c17ed, #100d1840 32%, transparent 55%, #0e0c14 100%),
+    linear-gradient(90deg, #100d18c9 0%, #140c1a80 34%, transparent 65%);
 }
 .sky[data-scene=false] .scenery { opacity: .5; }
 .fire { position: absolute; top: 67%; left: 76%; width: 6%; aspect-ratio: 1; translate: -50% -50%; cursor: pointer; }
@@ -181,7 +184,7 @@
 .playing-game .feature-meta { font-size: 13px; white-space: nowrap; flex-wrap: nowrap; gap: 13px; }
 .playing-game .brand-icon { width: 16px; height: 16px; }
 .sky:has(.playing) .landscape::after {
-  background: linear-gradient(90deg, #100d18b3, #140c1a52), linear-gradient(#100d18eb, #100d1829 40%, #0e0c14 100%);
+  background: linear-gradient(#100d18eb, #100d1829 40%, #0e0c14 100%), linear-gradient(90deg, #100d18b3, #140c1a52);
 }
 @media (min-width: 811px) {
   [data-library=true] .spotlight:not(.playing) { min-height: 208px; padding-block: 8px 27px; gap: 30px; }
@@ -190,21 +193,22 @@
   [data-library=true] .feature-actions { margin-top: 7px; }
   [data-library=true] .scenery { top: 46%; }
 }
-@media(max-width: 1030px) {
+@media(max-width: 1200px) {
   .play-menu button:not(.account) span, .playing-game .platform-name { display: none; }
 }
-@media(max-width: 810px) {
+@media(max-width: 910px) {
   .topbar { flex-wrap: wrap; gap: 0; padding-top: 10px; }
   .topbar nav { order: 3; width: 100%; justify-content: start; gap: 24px; padding: 4px 0; }
   .spotlight-text { width: 65%; }
   .playing-games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .landscape::after { background: linear-gradient(90deg, #100d18bb 0%, #140c1a44 70%), linear-gradient(#100d18, transparent 67%, #0e0c14); }
+  .landscape::after { background: linear-gradient(#100d18, transparent 67%, #0e0c14), linear-gradient(90deg, #100d18bb 0%, #140c1a44 70%); }
 }
 @media(max-width: 560px) {
   .brand { font-size: 25px; gap: 8px; }
   .brand img { width: 28px; }
   .topbar nav { justify-content: space-between; gap: 6px; }
-  .topbar nav button, .play-menu button { font-size: 13px; }
+  .topbar nav button { font-size: clamp(11px, 3.25vw, 13px); }
+  .play-menu button { font-size: 13px; }
   .topbar nav button { padding-block: 6px; }
   .play-menu { gap: 15px; }
   .spotlight { min-height: 221px; padding-block: 26px; gap: 18px; }
@@ -215,7 +219,7 @@
   .feature-actions { gap: 8px; margin-top: 5px; flex-wrap: wrap; }
   .feature-actions .btn { min-height: 32px; padding-inline: 9px; }
   .spotlight.playing { padding-block: 8px 23px; min-height: 0; }
-  .playing-heading { gap: 16px; }
+  .playing-heading { gap: 6px 14px; max-width: calc(100% - 42px); flex-wrap: wrap; }
   .playing-heading h1 { font-size: 21px; }
   .playing-games { grid-template-columns: minmax(0, 1fr); gap: 15px; }
   .playing-game { --cover: 49px; font-size: 17px; row-gap: 5px; }

@@ -2,7 +2,7 @@ import { CircleUserRound, Dices, Hourglass } from 'lucide-react'
 import { Avatar } from './Avatar'
 import type { User } from '../shared'
 
-const pages = ['Discover', 'Library', 'Tier list', 'Statistics'] as const
+const pages = ['Discover', 'Library', 'Wishlist', 'Tier list', 'Statistics'] as const
 export type Page = typeof pages[number]
 
 type Props = {

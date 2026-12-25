@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Express } from 'express'
 import { z } from 'zod'
-import { withoutGames, type TierRow } from '../shared.ts'
+import { usernamePattern, withoutGames, type TierRow } from '../shared.ts'
 import { requireUser } from './auth.ts'
 
 const tierRow = z.strictObject({
@@ -45,12 +45,13 @@ export function registerTiers(app: Express, db: DatabaseSync) {
   const games = db.prepare('SELECT id FROM games WHERE user_id = ?')
   const publish = db.prepare('INSERT INTO tier_shares (user_id, share_id) VALUES (?, ?)')
   const revoke = db.prepare('DELETE FROM tier_shares WHERE user_id = ?')
-  const shared = db.prepare(`
+  const shared = `
     SELECT users.name AS author, tier_lists.user_id, tier_lists.rows
     FROM tier_shares JOIN tier_lists USING (user_id)
     JOIN users ON users.id = tier_lists.user_id
-    WHERE share_id = ?
-  `)
+  `
+  const byShareId = db.prepare(shared + ' WHERE share_id = ?')
+  const byUsername = db.prepare(shared + ' WHERE users.username = ? COLLATE NOCASE')
   const rankedGames = db.prepare(`
     SELECT id, json_extract(game, '$.title') AS title,
            json_extract(game, '$.cover') AS cover,
@@ -103,7 +104,8 @@ export function registerTiers(app: Express, db: DatabaseSync) {
   })
 
   app.get('/api/public/tiers/:id', (req, res) => {
-    const list = shared.get(req.params.id)
+    const id = req.params.id.toLowerCase()
+    const list = usernamePattern.test(id) ? byUsername.get(id) : byShareId.get(id)
     if (!list) {
       res.status(404).json({ error: 'This tier list is unavailable.' })
       return

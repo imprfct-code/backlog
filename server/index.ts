@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite'
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
+import { registerBackground } from './background.ts'
+import { registerWishlist } from './wishlist.ts'
 import { registerLibrary } from './library.ts'
 import { registerProfileAvatar } from './profileAvatar.ts'
 import { registerPlan } from './plan.ts'
@@ -47,6 +49,7 @@ app.use(helmet({
 }))
 app.use(['/api/import', '/api/times'], express.json({ limit: '12mb' }))
 app.use(['/api/tiers', '/api/games/status', '/api/games/delete'], express.json({ limit: '2mb' }))
+app.use('/api/background', express.json({ limit: '3mb' }))
 app.use('/api/avatar', express.json({ limit: '400kb' }))
 app.use('/api', express.json())
 
@@ -55,6 +58,8 @@ const db = new DatabaseSync(process.env.DATABASE_PATH ?? 'data/backlog.sqlite')
 db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000')
 registerAuth(app, db)
 registerLibrary(app, db)
+registerWishlist(app, db)
+registerBackground(app, db)
 registerProfileAvatar(app, db)
 registerPlan(app, db)
 registerTiers(app, db)
@@ -74,6 +79,6 @@ if (development) {
   app.use(vite.middlewares)
 } else {
   app.use(express.static('dist'))
-  app.get(['/library', '/discover', '/tier-list', '/statistics', '/tier/:id'], (_req, res) => res.sendFile('index.html', {root: 'dist'}))
+  app.get(['/library', '/wishlist', '/discover', '/tier-list', '/tier-list/:username', '/statistics', '/tier/:id'], (_req, res) => res.sendFile('index.html', {root: 'dist'}))
 }
 server.listen(port, host, () => console.log(`Backlog running on http://${host}:${port}`))

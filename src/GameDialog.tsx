@@ -1,9 +1,11 @@
-import { useState, type SubmitEvent } from 'react'
+import { useMemo, useState, type ReactNode, type SubmitEvent } from 'react'
 import {
-  ArrowLeft, ChevronDown, Clock3, ExternalLink, Globe, Heart, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy,
+  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, Globe, Heart, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy,
 } from 'lucide-react'
 import { catalog } from '../catalog'
-import type { CatalogGame, Game, GameInput, GameTimes } from '../shared'
+import type { Game, GameInput, GameTimes } from '../shared'
+import { upcoming } from '../upcoming'
+import { lookup, sameGame, type Wish } from '../wishlist'
 import { api } from './api'
 import { duration, newGame } from './games'
 import { PlatformSelect, StatusSelect } from './Dropdown'
@@ -11,15 +13,20 @@ import { Cover } from './ui'
 import './game-dialog.css'
 import './review.css'
 
-type Result = Pick<CatalogGame, 'title' | 'cover' | 'appId'>
+type Result = Wish & {appId: number}
+const localGames: Result[] = [...catalog, ...upcoming]
 
-function GameSearch({select, hidden}: {select: (input: GameInput) => void, hidden: number[]}) {
+function GameSearch({select, hidden, bookmark}: {
+  select: (input: GameInput & Wish) => void
+  hidden: number[]
+  bookmark: (wish: Wish) => ReactNode
+}) {
   const [text, setText] = useState('')
   const [results, setResults] = useState<Result[]>([])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const term = text.trim().toLowerCase()
-  const matches = catalog.filter(game => term ? game.title.toLowerCase().includes(term) : !hidden.includes(game.appId))
+  const matches = localGames.filter(game => term ? game.title.toLowerCase().includes(term) : !hidden.includes(game.appId))
   const games = [...matches, ...results.filter(result => !matches.some(match => match.appId === result.appId))]
 
   async function search(event: SubmitEvent<HTMLFormElement>) {
@@ -29,7 +36,7 @@ function GameSearch({select, hidden}: {select: (input: GameInput) => void, hidde
     setMessage('')
     try {
       const data = await api<{games: Result[]}>('/api/search?q=' + encodeURIComponent(term))
-      setResults(data.games)
+      setResults(data.games.map(result => localGames.find(entry => entry.appId === result.appId) ?? result))
       if (!data.games.length) setMessage('No results from Steam.')
     } catch (error) {
       setMessage((error as Error).message)
@@ -54,10 +61,13 @@ function GameSearch({select, hidden}: {select: (input: GameInput) => void, hidde
         {message && <p className="muted" role="status">{message}</p>}
         {!message && !games.length && <p className="muted">Search Steam or add a game manually.</p>}
         {games.map(entry => (
-          <button key={entry.appId} onClick={() => select(newGame(catalog.find(g => g.appId === entry.appId) ?? entry))}>
-            <span className="mini"><Cover game={entry}/></span>
-            {entry.title}<Plus size={15}/>
-          </button>
+          <div className="search-game" key={entry.appId}>
+            <button onClick={() => select({...newGame(entry), appId: entry.appId, release: entry.release})}>
+              <span className="mini"><Cover game={entry}/></span>
+              {entry.title}<Plus size={15}/>
+            </button>
+            {bookmark(entry)}
+          </div>
         ))}
       </div>
       <button className="btn" onClick={() => select(newGame({ title: text.trim() }))}>Add manually</button>
@@ -67,6 +77,11 @@ function GameSearch({select, hidden}: {select: (input: GameInput) => void, hidde
 
 type Props = {
   game?: Game
+  games: Game[]
+  wishlist: Wish[]
+  changeWish: (wish: Wish, add: boolean) => Promise<void>
+  update: (game: Game, changes: Partial<GameInput>) => Promise<void>
+  close: () => void
   guest: boolean
   hidden: number[]
   initial?: GameInput
@@ -123,53 +138,102 @@ function singleLine(title: string) {
   return title.replace(/[\r\n\u2028\u2029]+/g, ' ')
 }
 
-export function GameDialog({game, guest, hidden, initial, times, save, remove}: Props) {
+function readDetails(data: FormData) {
+  return {
+    title: singleLine(String(data.get('title') ?? '').trim()),
+    genre: String(data.get('genre') ?? '').trim(),
+    minutes: Number(data.get('hours')) * 60 + Number(data.get('minutes')),
+    hours: Number(data.get('estimate')) || null,
+    notes: String(data.get('notes') ?? ''),
+  }
+}
+
+export default function GameDialog({game, games, guest, hidden, initial, times, save, update, remove, close, wishlist, changeWish}: Props) {
   const platformLocked = !!game?.externalId && !game.detached
-  const [draft, setDraft] = useState<GameInput | undefined>(game ?? initial)
+  const owned = useMemo(() => game ? null : lookup(games), [games, game])
+  const savedWish = useMemo(() => game ? null : lookup(wishlist), [wishlist, game])
+  const [draft, setDraft] = useState<(GameInput & Wish) | undefined>(game ?? initial)
   const [mode, setMode] = useState<Mode>('details')
   const [expanded, setExpanded] = useState(false)
+  const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<Partial<GameInput>>()
   const [error, setError] = useState('')
-  if (!draft) return <GameSearch select={setDraft} hidden={hidden}/>
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save changes.')
+    } finally {
+      setBusy(false)
+      setPending(undefined)
+    }
+  }
+
+  function bookmark({title, cover, appId, genre, release}: Wish) {
+    const wish = {title: title.trim(), cover, appId, genre, release}
+    if (!wish.title || owned?.(wish)) return null
+    const saved = savedWish?.(wish)
+    const label = saved ? 'Remove from wishlist' : 'Add to wishlist'
+    return (
+      <button type="button" className="icon-btn wish-toggle" disabled={busy} title={label}
+        aria-label={label + ' for ' + title} aria-pressed={!!saved}
+        onClick={() => run(() => changeWish(saved ?? wish, !saved))}>
+        <Bookmark size={18} fill={saved ? 'currentColor' : 'none'}/>
+      </button>
+    )
+  }
+
+  if (!draft) return <>
+    <GameSearch select={entry => { setError(''); setDraft(entry) }} hidden={hidden} bookmark={bookmark}/>
+    {error && <p className="error" role="alert">{error}</p>}
+  </>
+
+  const current = {...(game ?? draft), ...pending}
+  function quickEdit(changes: Partial<GameInput>) {
+    if (busy) return
+    if (!game) return setDraft(previous => previous && {...previous, ...changes})
+    setPending(changes)
+    void run(() => update(game, changes))
+  }
 
   function show(next: Mode) {
     setError('')
     setMode(next)
   }
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!draft || busy) return
+    if (game && mode === 'details' && !dirty) return close()
     const data = new FormData(event.currentTarget)
-    const value = (key: string) => String(data.get(key) ?? '').trim()
-    if (!value('title')) return setError('Enter a game title.')
-    if (mode === 'review' && !value('review')) return setError('Write a review before saving.')
-    const status = value('status')
     const input: GameInput = {
-      title: singleLine(value('title')),
-      platform: platformLocked ? game.platform : value('platform') as GameInput['platform'],
+      ...readDetails(data),
+      platform: current.platform,
       cover: draft.cover,
-      genre: value('genre'),
-      minutes: Number(data.get('hours')) * 60 + Number(data.get('minutes')),
-      hours: Number(data.get('estimate')) || null,
-      status: status === 'auto' ? draft.status : status as GameInput['status'],
-      statusMode: status === 'auto' ? 'auto' : 'manual',
-      notes: String(data.get('notes') ?? ''),
-      favorite: draft.favorite,
+      status: current.status,
+      statusMode: current.statusMode,
+      favorite: current.favorite,
     }
+    if (!input.title) return setError('Enter a game title.')
     if (mode === 'review') {
-      input.review = { text: value('review'), rating: Number(data.get('rating')), isPublic: !guest && data.has('public') }
+      const text = String(data.get('review') ?? '').trim()
+      if (!text) return setError('Write a review before saving.')
+      input.review = {text, rating: Number(data.get('rating')), isPublic: !guest && data.has('public')}
     }
     if (mode === 'deleteReview') input.review = null
-    setBusy(true)
-    setError('')
-    try {
-      await save(input, game)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save changes.')
-    } finally {
-      setBusy(false)
+    if (game && mode !== 'details' && dirty) {
+      void run(async () => {
+        await update(game, {review: input.review})
+        show('details')
+      })
+      return
     }
+    void run(() => save(input, game))
   }
 
   const reviewLabel = game?.review ? 'Edit review' : 'Write review'
@@ -190,7 +254,12 @@ export function GameDialog({game, guest, hidden, initial, times, save, remove}: 
   </>
 
   return (
-    <form className="stack game-editor" onSubmit={submit} aria-busy={busy}>
+    <form className="stack game-editor" onSubmit={submit} aria-busy={busy} onChange={event => {
+      if (!game || mode !== 'details') return
+      const details = readDetails(new FormData(event.currentTarget))
+      setDirty(details.title !== game.title || details.genre !== game.genre || details.notes !== game.notes ||
+        details.hours !== game.hours || details.minutes !== game.minutes)
+    }}>
       {mode !== 'details' && <h2 id="dialog-title">{mode === 'review' ? reviewLabel : 'Delete review?'}</h2>}
       <div className="stack" hidden={mode !== 'details'}>
         <div className="editor-heading">
@@ -223,17 +292,20 @@ export function GameDialog({game, guest, hidden, initial, times, save, remove}: 
               <p className="editor-estimate"><Clock3 size={15}/>{duration(Math.round(draft.hours * 60))} main story</p>
             )}
             {game?.total != null && <p className="editor-trophies">
-              <Trophy size={15}/>{game.earned ?? 0} of {game.total} {game.platform === 'PSN' ? 'trophies' : 'achievements'}
+              <Trophy size={15}/>{game.earned ?? 0} of {game.total} {current.platform === 'PSN' ? 'trophies' : 'achievements'}
             </p>}
           </div>
         </div>
         <div className="pair editor-selects">
           <div className="field">Status
-            <StatusSelect game={game} name="status" defaultValue={draft.statusMode === 'auto' ? 'auto' : draft.status} label="Status"/>
+            <StatusSelect game={game} disabled={busy} label="Status"
+              value={current.statusMode === 'auto' ? 'auto' : current.status}
+              onChange={status => quickEdit(status === 'auto' ? {statusMode: 'auto'} :
+                {statusMode: 'manual', status: status as Game['status']})}/>
           </div>
           <div className="field">Platform
-            <PlatformSelect name="platform" disabled={platformLocked} defaultValue={draft.platform} label="Platform"
-              onChange={platform => setDraft({...draft, platform: platform as Game['platform']})}/>
+            <PlatformSelect disabled={platformLocked || busy} value={current.platform} label="Platform"
+              onChange={platform => quickEdit({platform: platform as Game['platform']})}/>
           </div>
         </div>
         {game && activity}
@@ -275,7 +347,7 @@ export function GameDialog({game, guest, hidden, initial, times, save, remove}: 
       </div>
       {game && mode !== 'details' && (
         <fieldset className="stack" hidden={mode === 'deleteReview'} disabled={mode === 'deleteReview'}>
-          <ReviewFields game={draft} guest={guest}/>
+          <ReviewFields game={game} guest={guest}/>
         </fieldset>
       )}
       {mode === 'deleteReview' && <p>This permanently deletes your review and rating. Your private notes will stay.</p>}
@@ -292,12 +364,15 @@ export function GameDialog({game, guest, hidden, initial, times, save, remove}: 
               setDraft(undefined)
             }}><ArrowLeft size={16}/>Back</button>
           )}
-          <button type="button" aria-label="Favorite" title="Favorite" className="icon-btn push"
-            aria-pressed={draft.favorite} disabled={busy} onClick={() => setDraft({...draft, favorite: !draft.favorite})}>
-            <Heart size={19} fill={draft.favorite ? 'currentColor' : 'none'}/>
-          </button>
+          <div className="row push editor-toggles">
+            {!game && bookmark(localGames.find(entry => sameGame(entry, draft)) ?? draft)}
+            <button type="button" aria-label="Favorite" title="Favorite" className="icon-btn"
+              aria-pressed={current.favorite} disabled={busy} onClick={() => quickEdit({favorite: !current.favorite})}>
+              <Heart size={19} fill={current.favorite ? 'currentColor' : 'none'}/>
+            </button>
+          </div>
           <button disabled={busy} type="submit" className="btn primary">
-            {!game && <Plus size={16}/>}{game ? 'Save changes' : 'Add game'}
+            {!game && <Plus size={16}/>}{!game ? 'Add game' : dirty ? 'Save changes' : 'Done'}
           </button>
         </div>
       ) : (
