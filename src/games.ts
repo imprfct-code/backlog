@@ -1,3 +1,4 @@
+import { resolveStatus } from '../shared'
 import { catalog } from '../catalog'
 import type { CatalogGame, Game, GameInput, Platform, Status } from '../shared'
 
@@ -10,6 +11,7 @@ export function newGame(entry?: Partial<CatalogGame>, platform: Platform = 'Stea
     genre: entry?.genre ?? '',
     minutes: 0,
     status: 'Backlog',
+    statusMode: 'auto',
     favorite: false,
     notes: '',
   }
@@ -29,12 +31,12 @@ export const guestKey = 'backlog.guest'
 
 export function guestGames(): Game[] {
   const saved = localStorage.getItem(guestKey)
-  if (saved) return JSON.parse(saved)
+  if (saved) return JSON.parse(saved).map(resolveStatus)
   return examples.map(([status, minutes, platform, favorite = false], index) => ({
     ...newGame(catalog[index], platform),
     id: 'sample-' + catalog[index].appId,
     createdAt: Date.now() - index * 86400000,
-    status, minutes, favorite,
+    status, minutes, favorite, statusMode: 'manual',
   }))
 }
 

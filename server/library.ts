@@ -4,7 +4,7 @@ import type { Express } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { catalog } from '../catalog.ts'
-import { platforms, statuses, type Game, type ImportedGame } from '../shared.ts'
+import { platforms, resolveStatus, statuses, type Game, type ImportedGame } from '../shared.ts'
 import { requireUser } from './auth.ts'
 import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
 import { fetchSteam, parseSteam } from './steam.ts'
@@ -22,6 +22,7 @@ const gameInput = z.strictObject({
   cover: z.string().max(2048).refine(validCover),
   platform: z.enum(platforms),
   status: z.enum(statuses),
+  statusMode: z.enum(['auto', 'manual']).optional(),
   minutes: z.int().min(0).max(100_000_000),
   hours: z.number().positive().max(100_000).nullable(),
   genre: z.string().trim().max(100),
@@ -29,6 +30,10 @@ const gameInput = z.strictObject({
   favorite: z.boolean(),
 })
 const gamePatch = gameInput.partial()
+const statusUpdate = z.strictObject({
+  ids: z.array(z.string().min(1).max(128)).min(1).max(20_000),
+  status: z.enum([...statuses, 'auto']),
+})
 const importInput = z.strictObject({
   platform: z.enum(['Steam', 'PSN']),
   profile: z.string().trim().min(1).max(500).optional(),
@@ -46,14 +51,13 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
     ? catalog.find(game => String(game.appId) === item.externalId)
     : catalog.find(game => titleKey(game.title) === titleKey(item.title))
   const playHistoryOnly = item.psnPlayId === item.externalId
-  const completed = item.total && item.total === item.earned
-  const recent = item.lastPlayed && item.lastPlayed > Date.now() - 30 * 86_400_000
-  return {
+  return resolveStatus({
     id: randomUUID(),
     createdAt: Date.now(),
     title: item.title,
     platform,
-    status: completed ? 'Completed' : recent ? 'Playing' : 'Backlog',
+    status: 'Backlog',
+    statusMode: 'auto',
     favorite: false,
     notes: '',
     ...previous,
@@ -67,7 +71,7 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
     earned: item.earned ?? previous?.earned,
     total: item.total ?? previous?.total,
     lastPlayed: item.lastPlayed ?? previous?.lastPlayed,
-  }
+  })
 }
 
 export function registerLibrary(app: Express, db: DatabaseSync) {
@@ -89,8 +93,24 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
     ON CONFLICT (user_id, id) DO UPDATE SET game = excluded.game
   `)
 
+  function transaction<T>(run: () => T): T {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = run()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  function readGame(row: Record<string, unknown>): Game {
+    return resolveStatus(JSON.parse(row.game as string))
+  }
+
   function list(userId: string): Game[] {
-    return select.all(userId).map(row => JSON.parse(row.game as string))
+    return select.all(userId).map(readGame)
   }
 
   function save(userId: string, game: Game) {
@@ -107,9 +127,42 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Check the game details and try again.' })
       return
     }
-    const game = { ...data, id: randomUUID(), createdAt: Date.now() }
+    const game = resolveStatus({
+      ...data,
+      statusMode: data.statusMode ?? 'manual',
+      id: randomUUID(),
+      createdAt: Date.now(),
+    })
     save(res.locals.user.id, game)
     res.status(201).json({ game })
+  })
+
+  app.post('/api/games/status', requireUser, (req, res) => {
+    const { data } = statusUpdate.safeParse(req.body)
+    if (!data) {
+      res.status(400).json({ error: 'Select up to 20,000 games and a valid status.' })
+      return
+    }
+    const userId = res.locals.user.id
+    const ids = new Set(data.ids)
+    const { status } = data
+    const games = transaction(() => {
+      const library = list(userId)
+      if (library.filter(game => ids.has(game.id)).length !== ids.size) return
+      return library.map(game => {
+        if (!ids.has(game.id)) return game
+        const updated = resolveStatus(status === 'auto'
+          ? { ...game, statusMode: 'auto' }
+          : { ...game, status, statusMode: 'manual' })
+        save(userId, updated)
+        return updated
+      })
+    })
+    if (!games) {
+      res.status(404).json({ error: 'One or more games were not found.' })
+      return
+    }
+    res.json({ games })
   })
 
   app.patch('/api/games/:id', requireUser, (req, res) => {
@@ -119,7 +172,7 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(404).json({ error: 'Game not found.' })
       return
     }
-    const previous: Game = JSON.parse(row.game as string)
+    const previous = readGame(row)
     const { data } = gamePatch.safeParse(req.body)
     if (!data || !Object.keys(data).length) {
       res.status(400).json({ error: 'Check the game details and try again.' })
@@ -129,7 +182,11 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       res.status(400).json({ error: 'Imported games must stay on their original platform.' })
       return
     }
-    const game = { ...previous, ...data }
+    const game = resolveStatus({
+      ...previous,
+      ...data,
+      statusMode: data.statusMode ?? (data.status ? 'manual' : previous.statusMode),
+    })
     save(userId, game)
     res.json({ game })
   })
@@ -191,9 +248,8 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
       return
     }
 
-    let added = 0
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    const added = transaction(() => {
+      let count = 0
       const games = list(userId).filter(game => game.platform === platform)
       const imported = new Map<string, Game>()
       const matches = platform === 'PSN' ? psnMatches(games, items) : undefined
@@ -208,15 +264,12 @@ export function registerLibrary(app: Express, db: DatabaseSync) {
           ?? matches?.get(item.externalId) ?? manual.get(key)
         const game = mergeGame(platform, item, previous)
         save(userId, game)
-        if (!previous) added++
+        if (!previous) count++
         else if (!previous.externalId) manual.delete(key)
         imported.set(item.externalId, game)
       }
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+      return count
+    })
     res.json({ games: list(userId), added, updated: items.length - added })
   })
 }

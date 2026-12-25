@@ -51,7 +51,7 @@ export function ImportDialog({guest, signIn, finish}: Props) {
   return (
     <form className="stack" onSubmit={submit}>
       <h2 id="dialog-title">Import games</h2>
-      <p className="muted">Bring games, playtime and achievements or trophies into your library. Repeat imports keep your notes and statuses.</p>
+      <p className="muted">Bring games, playtime and achievements or trophies into your library. Repeat imports update automatic statuses and keep your manual choices.</p>
       {guest ? (
         <>
           <p>Sign in to import games from Steam or PlayStation into your personal library.</p>

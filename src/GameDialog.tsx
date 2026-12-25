@@ -1,10 +1,10 @@
 import { useState, type SubmitEvent } from 'react'
 import { Heart, Plus, Search, Trash2, Trophy } from 'lucide-react'
 import { catalog } from '../catalog'
-import { platforms, statuses, type CatalogGame, type Game, type GameInput } from '../shared'
+import { platforms, type CatalogGame, type Game, type GameInput } from '../shared'
 import { api } from './api'
 import { newGame } from './games'
-import { Cover } from './ui'
+import { Cover, StatusOptions } from './ui'
 
 type Result = Pick<CatalogGame, 'title' | 'cover' | 'appId'>
 
@@ -90,7 +90,8 @@ export function GameDialog({game, save, remove}: Props) {
           genre: value('genre'),
           minutes: Number(data.get('hours')) * 60 + Number(data.get('minutes')),
           hours: Number(data.get('estimate')) || null,
-          status: value('status') as GameInput['status'],
+          status: value('status') === 'auto' ? draft.status : value('status') as GameInput['status'],
+          statusMode: value('status') === 'auto' ? 'auto' : 'manual',
           notes: value('notes'),
           favorite: draft.favorite,
         }, game)
@@ -110,8 +111,8 @@ export function GameDialog({game, save, remove}: Props) {
         <div className="stack">
           <label className="field">Title<input name="title" required maxLength={256} defaultValue={draft.title}/></label>
           <label className="field">Status
-            <select name="status" defaultValue={draft.status}>
-              {statuses.map(status => <option key={status}>{status}</option>)}
+            <select name="status" defaultValue={draft.statusMode === 'auto' ? 'auto' : draft.status}>
+              <StatusOptions game={game}/>
             </select>
           </label>
         </div>

@@ -6,6 +6,7 @@ import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
 import { registerLibrary } from './library.ts'
 import { registerSearch } from './search.ts'
+import { registerTiers } from './tiers.ts'
 
 if (existsSync('.env')) process.loadEnvFile()
 const development = process.argv.includes('--dev')
@@ -42,6 +43,7 @@ app.use(helmet({
   },
 }))
 app.use('/api/import', express.json({ limit: '12mb' }))
+app.use(['/api/tiers', '/api/games/status'], express.json({ limit: '2mb' }))
 app.use('/api', express.json())
 
 mkdirSync('data', { recursive: true, mode: 0o700 })
@@ -49,6 +51,7 @@ const db = new DatabaseSync(process.env.DATABASE_PATH ?? 'data/backlog.sqlite')
 db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000')
 registerAuth(app, db)
 registerLibrary(app, db)
+registerTiers(app, db)
 registerSearch(app)
 app.use('/api', (_req, res) => { res.status(404).json({ error: 'Unknown endpoint.' }) })
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {

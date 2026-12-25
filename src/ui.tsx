@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Gamepad2, Monitor, X } from 'lucide-react'
-import type { GameInput, Platform, Status } from '../shared'
+import { automaticStatus, statuses, type Game, type GameInput, type Platform, type Status } from '../shared'
 
 export function Modal({children, close}: {children: ReactNode, close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -37,6 +37,8 @@ export function PlatformIcon({ platform }: {platform: Platform}) {
 export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
   const [missing, setMissing] = useState('')
   if (!game.cover || missing === game.cover) {
+    const id = game.cover.match(/steamstatic\.com\/store_item_assets\/steam\/apps\/(\d+)\/library_600x900\.jpg$/)?.[1]
+    if (id) return <SteamHeader appId={id} title={game.title}/>
     return <span className="placeholder"><Gamepad2 size={28}/>{game.title}</span>
   }
   return <img src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
@@ -44,4 +46,21 @@ export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
 
 export function GameStatus({status}: {status: Status}) {
   return <span className="status" data-status={status}>{status}</span>
+}
+
+function SteamHeader({appId, title}: {appId: string, title: string}) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <span className="placeholder"><Gamepad2 size={28}/>{title}</span>
+  const url = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + appId + '/header.jpg'
+  return <span className="steam-header">
+    <img src={url} alt="" onError={() => setFailed(true)}/>
+    <img src={url} alt=""/>
+  </span>
+}
+
+export function StatusOptions({game}: {game?: Game}) {
+  return <>
+    <option value="auto">Automatic{game && ' · ' + automaticStatus(game)}</option>
+    {statuses.map(item => <option key={item} value={item}>{item === 'Completed' ? 'Completed · Story finished' : item}</option>)}
+  </>
 }
