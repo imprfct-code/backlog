@@ -63,8 +63,21 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: vercel deploy --prebuilt --prod --yes
 
+  verify:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
       - name: Check production
         shell: bash
         run: |
-          curl -fsS --retry 3 https://backlog.imprfct.dev/ | grep -Fq '<div id="root">'
-          curl -fsS --retry 3 https://backlog.imprfct.dev/api/session | jq -e 'has("user") and .user == null'
+          check_url() {
+            curl --fail --silent --show-error --max-time 15 \
+              --retry 4 --retry-all-errors --retry-delay 10 \
+              --user-agent 'Backlog deployment check (GitHub Actions)' \
+              --write-out '%{stderr}%{url_effective} HTTP %{response_code} %header{cf-mitigated}\n' \
+              "https://backlog.imprfct.dev$1"
+          }
+          check_url / | grep -Fq '<div id="root">'
+          check_url /api/session | jq -e 'has("user") and .user == null'
