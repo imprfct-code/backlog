@@ -1,0 +1,141 @@
+import { z } from 'zod'
+import type { ImportedGame } from '../shared.ts'
+
+const achievements = z.array(z.object({ achieved: z.union([z.literal([0, 1]), z.boolean()]) }))
+const playerStats = z.object({ achievements: achievements.optional() })
+const statsResponse = z.object({ playerstats: playerStats })
+const steamGame = z.object({
+  appid: z.uint32().positive(),
+  name: z.string().trim().optional(),
+  playtime_forever: z.uint32().default(0),
+  playtime_2weeks: z.uint32().default(0),
+  rtime_last_played: z.uint32().default(0),
+  has_community_visible_stats: z.boolean().optional(),
+  achievements: achievements.optional(),
+  playerstats: playerStats.optional(),
+})
+type SteamGame = z.infer<typeof steamGame>
+
+const library = z.object({
+  game_count: z.uint32().optional(),
+  games: z.array(steamGame).optional(),
+})
+
+function ownedGames(input: unknown) {
+  const data = typeof input === 'object' && input && 'response' in input ? input.response : input
+  const parsed = library.safeParse(Array.isArray(data) ? { games: data } : data)
+  if (!parsed.success) throw new Error('Choose a valid Steam GetOwnedGames JSON file.')
+  const { games, game_count } = parsed.data
+  if (!games?.length) {
+    if (game_count === 0 || games?.length === 0) throw new Error('Steam returned an empty library.')
+    throw new Error('Check your Steam profile and set Game details to Public.')
+  }
+  if (!games.some(game => game.name)) {
+    throw new Error('Export GetOwnedGames with include_appinfo enabled to include game names.')
+  }
+  return [...new Map(games.map(game => [game.appid, game])).values()]
+}
+
+function toGame(game: SteamGame): ImportedGame {
+  const stats = game.playerstats?.achievements ?? game.achievements
+  const imported: ImportedGame = {
+    externalId: String(game.appid),
+    title: game.name || `Steam app ${game.appid}`,
+    cover: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/library_600x900.jpg`,
+    minutes: game.playtime_forever,
+  }
+  if (game.rtime_last_played) imported.lastPlayed = game.rtime_last_played * 1000
+  if (stats?.length) {
+    imported.earned = stats.filter(item => item.achieved).length
+    imported.total = stats.length
+  }
+  return imported
+}
+
+export function parseSteam(input: unknown): ImportedGame[] {
+  return ownedGames(input).map(toGame)
+}
+
+async function request(method: string, params: Record<string, string>, signal = AbortSignal.timeout(8000)) {
+  const key = process.env.STEAM_API_KEY?.trim()
+  if (!key) throw new Error('Steam sync needs a server API key. You can import a JSON file instead.')
+  const url = new URL(`https://api.steampowered.com/${method}/v1/`)
+  url.search = new URLSearchParams(params).toString()
+  const response = await fetch(url, {
+    headers: { 'x-webapi-key': key },
+    redirect: 'error',
+    signal,
+  }).catch(() => null)
+  if (!response) throw new Error('Could not reach Steam. Try again later.')
+  if (response.ok) return response.json().catch(() => null)
+  await response.body?.cancel().catch(() => {})
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Steam denied access. Check the server API key.')
+  }
+  if (response.status === 429) throw new Error('Steam has reached its request limit. Try again later.')
+  if (response.status === 400) return null
+  throw new Error('Steam cannot load your games right now. Try again later.')
+}
+
+async function resolveSteamId(profile: string) {
+  const input = profile.trim()
+  const link = /^(?:https?:\/\/)?(?:www\.)?steamcommunity\.com\/(id|profiles)\/([\w-]+)(?:\/games)?\/?(?:[?#].*)?$/i.exec(input)
+  const value = link?.[2] ?? input
+  const kind = link?.[1]?.toLowerCase()
+  if (kind !== 'id' && /^\d{17}$/.test(value)) {
+    const accountId = BigInt(value) - 76_561_197_960_265_728n
+    if (accountId > 0n && accountId <= 0xffff_ffffn) return value
+    throw new Error('Enter a valid SteamID64.')
+  }
+  if (kind === 'profiles' || !/^[\w-]{1,64}$/.test(value)) {
+    throw new Error('Enter a Steam profile URL, custom URL name or SteamID64.')
+  }
+  const result = await request('ISteamUser/ResolveVanityURL', { vanityurl: value })
+  const resolved = z.object({ response: z.object({ steamid: z.string().regex(/^\d{17}$/) }) }).safeParse(result)
+  if (!resolved.success) throw new Error('Steam could not find that profile. Check the URL or use a SteamID64.')
+  return resolved.data.response.steamid
+}
+
+function achievementQueue(games: SteamGame[], knownAppIds: ReadonlySet<string>) {
+  const played = games
+    .filter(game => game.has_community_visible_stats !== false && (game.playtime_forever || game.rtime_last_played))
+    .sort((a, b) =>
+      b.rtime_last_played - a.rtime_last_played ||
+      b.playtime_2weeks - a.playtime_2weeks ||
+      b.playtime_forever - a.playtime_forever
+    )
+
+  // Refresh recent games first, then fill gaps in large libraries across successive imports.
+  const older = played.slice(10)
+  const hasStats = (game: SteamGame) => knownAppIds.has(String(game.appid))
+  return [
+    ...played.slice(0, 10),
+    ...older.filter(game => !hasStats(game)),
+    ...older.filter(hasStats),
+  ].slice(0, 30)
+}
+
+async function loadAchievements(steamid: string, queue: SteamGame[]) {
+  const signal = AbortSignal.timeout(10_000)
+  for (let i = 0; i < queue.length && !signal.aborted; i += 3) {
+    const batch = queue.slice(i, i + 3)
+    const results = await Promise.allSettled(batch.map(async game => {
+      const params = { steamid, appid: String(game.appid) }
+      const result = await request('ISteamUserStats/GetPlayerAchievements', params, signal)
+      const stats = statsResponse.safeParse(result)
+      if (stats.success) game.playerstats = stats.data.playerstats
+    }))
+    if (results.some(result => result.status === 'rejected')) break
+  }
+}
+
+export async function fetchSteam(profile: string, knownAppIds: ReadonlySet<string> = new Set()): Promise<ImportedGame[]> {
+  const steamid = await resolveSteamId(profile)
+  const result = await request('IPlayerService/GetOwnedGames', {
+    input_json: JSON.stringify({ steamid, include_appinfo: true, include_played_free_games: true }),
+  })
+  if (!result) throw new Error('Steam could not load your library. Check your profile and try again.')
+  const games = ownedGames(result)
+  await loadAchievements(steamid, achievementQueue(games, knownAppIds))
+  return games.map(toGame)
+}
