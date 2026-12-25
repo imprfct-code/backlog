@@ -42,7 +42,8 @@ export function registerTiers(app: Express, db: Database) {
     INSERT INTO tier_lists (user_id, rows) VALUES (?, ?)
     ON CONFLICT (user_id) DO UPDATE SET rows = excluded.rows
   `)
-  const games = db.prepare('SELECT id FROM visible_games WHERE user_id = ?')
+  const ownedGames = db.prepare('SELECT id FROM games WHERE user_id = ?')
+  const visibleGames = db.prepare('SELECT id FROM visible_games WHERE user_id = ?')
   const publish = db.prepare('INSERT INTO tier_shares (user_id, share_id) VALUES (?, ?)')
   const revoke = db.prepare('DELETE FROM tier_shares WHERE user_id = ?')
   const shared = `
@@ -59,14 +60,14 @@ export function registerTiers(app: Express, db: Database) {
     FROM visible_games WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))
   `)
 
-  function libraryRows(userId: string, rows: TierRow[]) {
+  function libraryRows(userId: string, rows: TierRow[], games = ownedGames) {
     const library = new Set(games.all(userId).map(game => game.id))
     return rows.map(({ label, ids }) => ({ label, ids: ids.filter(id => library.has(id)) }))
   }
 
-  function savedList(userId: string) {
+  function savedList(userId: string, games = ownedGames) {
     const list = read.get(userId)
-    const rows = list ? libraryRows(userId, JSON.parse(list.rows as string)) : []
+    const rows = list ? libraryRows(userId, JSON.parse(list.rows as string), games) : []
     return { rows, shareId: typeof list?.shareId === 'string' ? list.shareId : null }
   }
 
@@ -88,7 +89,7 @@ export function registerTiers(app: Express, db: Database) {
 
   app.post('/api/tiers/share', requireUser, (_req, res) => {
     const userId = res.locals.user.id
-    const list = savedList(userId)
+    const list = savedList(userId, visibleGames)
     if (!list.rows.some(row => row.ids.length)) {
       res.status(400).json({ error: 'Rank at least one game before sharing.' })
       return

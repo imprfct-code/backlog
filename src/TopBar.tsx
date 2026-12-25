@@ -1,4 +1,7 @@
-import { CircleUserRound, Dices, Hourglass } from 'lucide-react'
+import {
+  Bookmark, CalendarDays, ChartNoAxesColumn, ChevronRight, CircleUserRound, CloudDownload, Compass,
+  Dices, Hourglass, LayoutGrid, LibraryBig, ListOrdered, SquarePlus,
+} from 'lucide-react'
 import { Avatar } from './Avatar'
 import { ActiveMark } from './ui'
 import type { User } from '../shared'
@@ -11,7 +14,49 @@ type Props = {
   showPickers: boolean
   user?: User | null
   navigate: (page: Page) => void
-  open: (dialog: 'account' | 'random' | 'time') => void
+  open: (dialog: 'account' | 'random' | 'time' | 'add' | 'import' | 'menu' | 'plan') => void
+}
+
+export function MobileNav({page, open, navigate}: Pick<Props, 'page' | 'open' | 'navigate'>) {
+  function library() {
+    const input = document.querySelector<HTMLInputElement>('.library-search input')
+    if (!input) return navigate('Library')
+    input.focus()
+    input.select()
+    input.scrollIntoView({block: 'center'})
+  }
+
+  return <nav className="mobile-nav" aria-label="Main">
+    <button aria-current={page === 'Discover' ? 'page' : undefined} onClick={() => navigate('Discover')}>
+      <Compass/><span>Discover</span>
+    </button>
+    <button aria-current={page === 'Library' ? 'page' : undefined} onClick={library}>
+      <LibraryBig/><span>Library</span>
+    </button>
+    <button aria-label="Add game" onClick={() => open('add')}>
+      <SquarePlus/><span>Add</span>
+    </button>
+    <button aria-current={page === 'Wishlist' ? 'page' : undefined} onClick={() => navigate('Wishlist')}>
+      <Bookmark/><span>Wishlist</span>
+    </button>
+    <button aria-haspopup="dialog" aria-label="More" onClick={() => open('menu')}
+      aria-current={page === 'Statistics' || page === 'Tier list' ? 'page' : undefined}>
+      <LayoutGrid/><span>More</span>
+    </button>
+  </nav>
+}
+
+export function MobileMenu({navigate, open, user, hasPlan}: Pick<Props, 'navigate' | 'open' | 'user'> & {hasPlan: boolean}) {
+  return <div className="mobile-menu">
+    <h2 id="dialog-title">More</h2>
+    <button onClick={() => navigate('Tier list')}><ListOrdered/>Tier list<ChevronRight/></button>
+    <button onClick={() => navigate('Statistics')}><ChartNoAxesColumn/>Statistics<ChevronRight/></button>
+    {hasPlan && <button onClick={() => open('plan')}><CalendarDays/>Play plan<ChevronRight/></button>}
+    <button onClick={() => open('random')}><Dices/>Random pick<ChevronRight/></button>
+    <button onClick={() => open('time')}><Hourglass/>Pick by time<ChevronRight/></button>
+    <button onClick={() => open('import')}><CloudDownload/>Import games<ChevronRight/></button>
+    <button onClick={() => open('account')}><CircleUserRound/>{user ? 'My account' : 'Sign in'}<ChevronRight/></button>
+  </div>
 }
 
 export function TopBar({page, showPickers, user, navigate, open}: Props) {

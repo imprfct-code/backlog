@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'rea
 import { ArrowLeft, ArrowRight, Check, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type TierRow } from '../shared'
 import { api } from './api'
+import { matchesTitle } from './games'
 import { Dropdown } from './Dropdown'
 import { Cover, Modal } from './ui'
 import './tier.css'
@@ -60,6 +61,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   const [limit, setLimit] = useState(72)
   const [drop, setDrop] = useState<Drop>()
   const dragging = useRef('')
+  const tray = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
@@ -128,13 +130,20 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
   ) : <p className="muted">Loading rankings…</p>
 
   const library = new Map(games.map(game => [game.id, game]))
-  const rows = saved.map(row => ({ ...row, ids: row.ids.filter(id => library.has(id)) }))
-  const ranked = new Set(rows.flatMap(row => row.ids))
+  const rows = saved
+  const visibleRows = rows.map(row => ({ ...row, ids: row.ids.filter(id => library.has(id)) }))
+  const ranked = new Set(visibleRows.flatMap(row => row.ids))
   const isDefault = !ranked.size && rows.length === defaultRows.length &&
     rows.every((row, index) => row.label === defaultRows[index].label)
-  const search = query.trim().toLowerCase()
-  const pool = games.filter(game => !ranked.has(game.id) && game.title.toLowerCase().includes(search) &&
+  const pool = games.filter(game => !ranked.has(game.id) && matchesTitle(game.title, query) &&
     (filter === 'Favorites' ? game.favorite : !filter || game.status === filter))
+
+  function filterPool(text: string, status: string) {
+    setQuery(text)
+    setFilter(status)
+    setLimit(72)
+    tray.current?.scrollTo(0, 0)
+  }
 
   function edit(next: TierRow[]) {
     setPrevious(rows)
@@ -151,8 +160,8 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
 
   function move(id: string, tier: number, before?: string) {
     if (id === before || (tier === -1 && !ranked.has(id))) return
-    const current = rows[tier]?.ids.indexOf(id) ?? -1
-    if (current >= 0 && rows[tier].ids[current + 1] === before) return
+    const current = visibleRows[tier]?.ids.indexOf(id) ?? -1
+    if (current >= 0 && visibleRows[tier].ids[current + 1] === before) return
     edit(rows.map((row, index) => {
       const ids = row.ids.filter(value => value !== id)
       if (tier === index) ids.splice(before ? ids.indexOf(before) : ids.length, 0, id)
@@ -169,7 +178,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     const item = (event.target as Element).closest<HTMLElement>('[data-game]')
     if (!item || tier < 0) return { tier }
     const box = item.getBoundingClientRect()
-    const ids = rows[tier].ids
+    const ids = visibleRows[tier].ids
     const index = ids.indexOf(item.dataset.game!)
     return { tier, before: ids[index + Number(event.clientX > box.left + box.width / 2)] }
   }
@@ -199,7 +208,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     const title = gameLabel(game)
     return (
       <motion.button key={game.id} layoutId={'tier-' + game.id} className="tier-game" title={title} aria-label={'Rank ' + title}
-        data-game={game.id} data-before={drop?.before === game.id} draggable
+        data-game={game.id} data-before={drop?.before === game.id} draggable aria-haspopup="dialog"
         onClick={() => setSelected(game)} onDragEndCapture={endDrag}
         onDragStartCapture={event => {
           dragging.current = game.id
@@ -222,9 +231,9 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
             : saving ? 'Saving…' : ranked.size + ' of ' + games.length + ' ranked'}
         </span>
         <button className="tier-action" disabled={!previous} onClick={undo} aria-keyshortcuts="Control+Z Meta+Z"
-          title="Undo last edit"><Undo2 size={15}/>Undo</button>
+          title="Undo last edit" aria-label="Undo"><Undo2 size={15}/><span>Undo</span></button>
         <button className="tier-action" disabled={isDefault} onClick={() => edit(defaultRows)}
-          title="Restore default tiers and unrank all games"><RotateCcw size={14}/>Reset</button>
+          title="Restore default tiers and unrank all games" aria-label="Reset"><RotateCcw size={14}/><span>Reset</span></button>
         <button className="btn" aria-haspopup="dialog" onClick={() => setVisibilityOpen(true)}>
           {shareId ? <><Globe size={15}/>Public</> : <><Lock size={15}/>{guest ? 'Private' : 'Publish'}</>}
         </button>
@@ -232,7 +241,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
       <div className="tier-layout">
         <div>
           <div className="tier-board">
-            {rows.map((row, index) => (
+            {visibleRows.map((row, index) => (
               <div key={index} className="tier-rank" {...zone(index)}>
                 <div className="tier-name">
                   <button className="tier-label" title="Edit tier" aria-label={'Edit tier ' + row.label}
@@ -258,20 +267,21 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
         </div>
         <div className="tier-pool" {...zone(-1)}>
           <div className="row">
-            <h3>Unranked</h3><span className="muted">{games.length - ranked.size}</span>
-            {(query || filter) && <button className="tier-action" onClick={() => {setQuery(''); setFilter('')}}>Clear filters</button>}
+            <h3>Unranked</h3><span className="muted">{pool.length}</span>
+            {query || filter ? <button className="tier-action" onClick={() => filterPool('', '')}>Clear filters</button>
+              : pool.length > 0 && <span className="muted push">Choose a cover to rank</span>}
           </div>
           <div className="tier-tools">
             <div className="search">
               <Search size={15}/>
               <input aria-label="Search unranked games" placeholder="Search" value={query}
-                onChange={event => {setQuery(event.target.value); setLimit(72)}} />
-              {query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={14}/></button>}
+                onChange={event => filterPool(event.target.value, filter)} />
+              {query && <button aria-label="Clear search" onClick={() => filterPool('', filter)}><X size={14}/></button>}
             </div>
             <Dropdown label="Filter unranked games" value={filter} options={filters}
-              onChange={value => {setFilter(value); setLimit(72)}}/>
+              onChange={value => filterPool(query, value)}/>
           </div>
-          <motion.div layoutScroll className="tier-scroll">
+          <motion.div layoutScroll className="tier-scroll" ref={tray} role="region" aria-label="Unranked games" tabIndex={0}>
             <div className="tier-games">{pool.slice(0, limit).map(tile)}</div>
             {pool.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 72)}>Show more</button>}
             {!pool.length && <p className="muted">
@@ -292,7 +302,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
           onVisibility(id)
         }}/>}
 
-      {selected && <ChooseRank game={selected} rows={rows} move={move} close={() => setSelected(undefined)}/>}
+      {selected && <ChooseRank game={selected} rows={visibleRows} move={move} close={() => setSelected(undefined)}/>}
     </section>
   )
 }
@@ -320,7 +330,7 @@ function TierEditor({ row, save, cancel, remove }: EditorProps) {
   }
 
   return (
-    <form className={row ? 'tier-editor tier-label' : 'tier-editor tier-add'} data-long={row && row.label.length > 2}
+    <form className={row ? 'tier-editor tier-label' : 'tier-editor tier-add'} data-long={row && value.length > 2}
       onSubmit={event => {event.preventDefault(); finish()}}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) finish() }}
       onKeyDown={event => { if (event.key === 'Escape') cancel() }}>
@@ -357,15 +367,20 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
   return (
     <Modal close={close}>
       <div className="stack tier-choose">
-        <h2 id="dialog-title">{game.title}</h2>
-        <p className="muted row">
-          <span>{game.platform}</span>
-          <span>{rank < 0 ? 'Unranked' : rows[rank].label}</span>
-          {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
-        </p>
-        <div className="tier-choices">
+        <div className="row">
+          <span className="mini"><Cover game={game}/></span>
+          <div>
+            <h2 id="dialog-title">{game.title}</h2>
+            <p className="muted row">
+              <span>{game.platform}</span>
+              <span>{rank < 0 ? 'Unranked' : rows[rank].label}</span>
+              {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
+            </p>
+          </div>
+        </div>
+        <div className="tier-choices" role="group" aria-label="Choose a tier">
           {rows.map((row, index) => (
-            <button className="tier-label" key={index} aria-pressed={rank === index}
+            <button className="tier-label" key={index} aria-pressed={rank === index} data-long={row.label.length > 8}
               onClick={() => {
                 if (rank !== index) move(game.id, index)
                 close()
@@ -483,7 +498,7 @@ export function PublicTierList({ id }: { id: string }) {
                   {row.games.map((game, position) => (
                     <figure key={position} aria-label={gameLabel(game)} title={gameLabel(game)}>
                       <span className="tier-game"><Cover game={game}/></span>
-                      <figcaption>{game.title}</figcaption>
+                      <figcaption>{game.title}<span>{game.platform}</span></figcaption>
                     </figure>
                   ))}
                 </div>

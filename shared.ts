@@ -82,6 +82,13 @@ export type Game = GameInput & Progress & {
   createdAt: number
 }
 
+export type GameChanges = Partial<GameInput> & {addMinutes?: number}
+
+export function applyGameChanges(game: Game, {addMinutes, ...changes}: GameChanges) {
+  if (addMinutes) return resolveStatus({...game, ...changes, minutes: game.minutes + addMinutes, lastPlayed: Date.now()})
+  return resolveStatus({...game, ...changes})
+}
+
 export type PlayPlan = {
   start: string
   deadline: string

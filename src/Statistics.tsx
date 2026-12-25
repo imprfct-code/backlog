@@ -1,0 +1,95 @@
+import { ArrowRight, ChevronRight } from 'lucide-react'
+import { statuses, type Game, type GameTimes } from '../shared'
+import { duration, timeLeft } from './games'
+import { PlatformSelect } from './Dropdown'
+import type { LibraryQuery } from './navigation'
+import { Cover, GameStatus, PlatformIcon } from './ui'
+import './statistics.css'
+
+type Props = {
+  games: Game[]
+  times: Record<string, GameTimes>
+  query: LibraryQuery
+  edit: (game: Game) => void
+  view: LibraryQuery['update']
+}
+
+export default function Statistics({games, times, query, edit, view}: Props) {
+  const platforms = [...new Set(games.map(game => game.platform))].sort()
+  const platform = platforms.find(name => name === query.params.get('platform')) ?? ''
+  const library = platform ? games.filter(game => game.platform === platform) : games
+  const played = library.reduce((sum, game) => sum + game.minutes, 0)
+  const finite = library.filter(game => game.status !== 'Continuous').length
+  const beaten = library.filter(game => game.status === 'Beaten').length
+  const achievements = library.reduce((sum, game) => sum + (game.earned ?? 0), 0)
+  const top = library.filter(game => game.minutes).sort((a,b) => b.minutes - a.minutes).slice(0, 8)
+  const closest = library.flatMap(game => {
+    const left = timeLeft(game, times[game.title])
+    return left ? [{game, left}] : []
+  }).sort((a,b) => a.left - b.left).slice(0, 3)
+
+  return (
+    <section className="stats">
+      <div className="row stats-heading">
+        <h1 className="section-title">Statistics</h1>
+        {platforms.length > 1 && <PlatformSelect label="Platform" choices={platforms} value={platform}
+          onChange={platform => query.update({platform})}/>}
+      </div>
+      {!games.length ? <div className="empty stack">
+        <h3>No games to count yet</h3>
+        <button className="link" onClick={() => view({})}>Open library</button>
+      </div> : <>
+        <div className="summary">
+          <p><strong>{library.length}</strong>Games</p>
+          <p><strong>{duration(played)}</strong>Time played</p>
+          <p title="Excludes continuous games"><strong>{finite ? Math.round(beaten * 100 / finite) + '%' : '—'}</strong>Beaten</p>
+          <p><strong>{achievements}</strong>Achievements &amp; trophies</p>
+        </div>
+        <div className="charts">
+          <div>
+            <h2>By status</h2>
+            {statuses.map(status => {
+              const count = library.filter(game => game.status === status).length
+              return <button key={status} className="chart-item" disabled={!count} data-status={status}
+                onClick={() => view({status: status.toLowerCase(), platform})}>
+                <GameStatus status={status}/>
+                <span className="chart-track"><span style={{width: count / library.length * 100 + '%'}}/></span>
+                {count}<ChevronRight size={15}/>
+              </button>
+            })}
+            {closest.length > 0 && <section className="closest-games">
+              <div className="row">
+                <h2>Shortest to finish</h2>
+                <button className="row link" aria-label="View all by time left" onClick={() => view({sort: 'remaining', platform})}>View all <ArrowRight size={14}/></button>
+              </div>
+              {closest.map(({game, left}) => <button key={game.id} className="chart-game" onClick={() => edit(game)}>
+                <span className="mini"><Cover game={game}/></span>
+                <span className="chart-title">
+                  <span className="game-title">{game.title}</span>
+                  <span className="muted">{game.platform} · {game.minutes ? duration(game.minutes) + ' played' : 'Unplayed'}</span>
+                </span>
+                <span className="time">~{duration(left)} left</span>
+              </button>)}
+            </section>}
+          </div>
+          <div>
+            <div className="row">
+              <h2>Most played</h2>
+              {top.length > 0 && <button className="row link" aria-label="View all by time played" onClick={() => view({sort: 'playtime', platform})}>View all <ArrowRight size={14}/></button>}
+            </div>
+            {!top.length && <p className="muted">Log playtime or import a profile to see your most played games.</p>}
+            {top.map((game, index) => <button key={game.id} className="chart-game ranked-game" onClick={() => edit(game)}>
+              <span className="rank">{index + 1}</span>
+              <span className="mini"><Cover game={game}/></span>
+              <span className="chart-title">
+                <span className="game-title">{game.title}</span>
+                <span className="chart-track"><span style={{width: game.minutes / top[0].minutes * 100 + '%'}}/></span>
+              </span>
+              <span className="time"><PlatformIcon platform={game.platform}/>{duration(game.minutes)}</span>
+            </button>)}
+          </div>
+        </div>
+      </>}
+    </section>
+  )
+}

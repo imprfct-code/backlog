@@ -1,0 +1,49 @@
+.account-form, .import-form, .account-form .field, .import-form .field, .connection, .disconnect {
+  grid-template-columns: minmax(0, 1fr);
+}
+.account-form > .row, .connection > .row { flex-wrap: wrap; }
+.account-heading { padding-right: 44px; }
+.account-heading h2 { margin: 0; }
+.account-form .muted, .import-form .muted { overflow-wrap: anywhere; }
+.account-form > .row .link, .connection .link { min-height: 36px; }
+.account-form > .link, .import-form > .link { min-height: 38px; margin-top: -6px; }
+.password-label { justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
+.password-label .muted { font-size: 12px; font-weight: 440; }
+.password-entry { position: relative; }
+.password-entry input { padding-right: 46px; }
+.password-entry .icon-btn { position: absolute; top: 0; right: 0; width: 44px; height: 100%; }
+.import-platforms .btn { min-height: 42px; padding-inline: 6px; gap: 6px; }
+.import-form input[type=file] { padding: 5px 8px 5px 5px; cursor: pointer; }
+.import-form input::file-selector-button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: #ffb1a9;
+  background: #3b2a39;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-right: 9px;
+  cursor: pointer;
+}
+.connection, .disconnect { display: grid; gap: 10px; }
+.connection { padding: 10px 14px 14px; background: #231c2b; border-radius: 12px; font-size: 13px; }
+.connection .link { gap: 6px; }
+.connection strong { font-weight: 590; }
+.disconnect p { color: #e2d7e8; line-height: 1.55; }
+.disconnect p[id] { margin-top: 4px; padding-top: 12px; border-top: 1px solid #443649; }
+@media (max-height: 670px) {
+  .account-form, .import-form { gap: 11px; }
+  .account-form .field, .import-form .field { gap: 5px; }
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  dialog:has(.account-form:not([data-mode=profile]), .import-platforms) { width: min(600px, 95%); }
+  .dialog-body > .account-form:not([data-mode=profile]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+  .account-form > :is(.account-heading, p),
+  .account-form:is([data-mode=register], [data-mode=delete]) > .field:has(.password-entry) { grid-column: 1 / -1; }
+  .account-form > .link { margin-top: 0; }
+  .dialog-body > .import-form:has(.import-platforms) { grid-template-columns: minmax(0, 1fr) 230px; align-items: center; gap: 8px 14px; }
+  .import-form > * { grid-column: 1 / -1; }
+  .import-form > h2 + .muted { grid-column: 1; }
+  .import-form > .import-platforms { grid-column: 2; }
+}

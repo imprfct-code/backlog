@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { catalog } from '../catalog'
 import type { Game, GameInput, PlayPlan } from '../shared'
 import type { Page } from './TopBar'
@@ -12,13 +12,13 @@ const routes: Record<Page, string> = {
   Statistics: '/statistics',
 }
 
-type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide'
+type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide' | 'left'
 export type LibraryQuery = {
   params: URLSearchParams
   update: (changes: Partial<Record<LibraryKey, string>>) => void
 }
 
-const panels = ['account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'hidden', 'samples'] as const
+const panels = ['menu', 'account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'hidden', 'samples'] as const
 type Dialog = typeof panels[number] | Game | {entry: GameInput}
 
 function readDialog(url: URL, games: Game[], plan: PlayPlan | null): Dialog | undefined {
@@ -39,6 +39,7 @@ function removeDialog(url: URL) {
 
 export function useNavigation(games: Game[], plan: PlayPlan | null, username?: string) {
   const [url, setUrl] = useState(() => new URL(location.href))
+  const confirmDismiss = useRef<(() => void) | null>(null)
   const [shareId, setShareId] = useState<string | null>(null)
   const path = url.pathname.replace(/\/$/, '')
   const handle = /^\/tier-list\/([^/]+)$/.exec(path)?.[1].toLowerCase()
@@ -48,10 +49,18 @@ export function useNavigation(games: Game[], plan: PlayPlan | null, username?: s
     (Object.keys(routes) as Page[]).find(name => routes[name] === path) ?? 'Discover'
 
   useEffect(() => {
-    const restore = () => setUrl(new URL(location.href))
+    const overlay = history.state?.overlay
+    function restore() {
+      if (overlay && confirmDismiss.current) {
+        history.pushState({overlay: true}, '', url)
+        confirmDismiss.current()
+        return
+      }
+      setUrl(new URL(location.href))
+    }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
-  }, [])
+  }, [url])
 
   function navigate(next: Page, replace = false) {
     const path = next === 'Tier list' && username ? '/tier-list/' + username : routes[next]
@@ -72,7 +81,8 @@ export function useNavigation(games: Game[], plan: PlayPlan | null, username?: s
     }
   }
 
-  function open(next?: Dialog) {
+  const open = useCallback((next?: Dialog) => {
+    confirmDismiss.current = null
     const target = new URL(location.href)
     removeDialog(target)
     if (!next) {
@@ -86,7 +96,7 @@ export function useNavigation(games: Game[], plan: PlayPlan | null, username?: s
       else history.pushState({overlay: true}, '', target)
     }
     setUrl(target)
-  }
+  }, [])
 
   const updateLibrary = useCallback<LibraryQuery['update']>(changes => {
     const next = new URL(location.href)
@@ -108,7 +118,7 @@ export function useNavigation(games: Game[], plan: PlayPlan | null, username?: s
   }, [username])
 
   return {
-    page, init, navigate, onVisibility, open, dialog: readDialog(url, games, plan),
+    page, init, navigate, onVisibility, open, confirmDismiss, dialog: readDialog(url, games, plan),
     publicId: handle ? (handle === username ? undefined : handle) : oldId === shareId ? undefined : oldId,
     libraryQuery: {params: url.searchParams, update: updateLibrary},
   }

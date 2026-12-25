@@ -1,8 +1,10 @@
-import { useEffect, useState, type SubmitEvent } from 'react'
+import { useEffect, useId, useState, type SubmitEvent } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import type { User } from '../shared'
 import { AvatarPicker } from './Avatar'
 import { api } from './api'
 import { Connection, sources, type ConnectionProps, type ImportSettings } from './Connections'
+import './account.css'
 
 type AccountProps = ConnectionProps & {
   user: User | null
@@ -22,7 +24,32 @@ const titles = {
 
 type Mode = keyof typeof titles
 
-export function AccountDialog({ games, onDisconnect, user, openImport, quickStart, onAvatar, onChange }: AccountProps) {
+function PasswordField({mode, current}: {mode: Mode, current?: boolean}) {
+  const [visible, setVisible] = useState(false)
+  const id = useId()
+  const label = current ? 'Current password' : mode === 'password' ? 'New password' : 'Password'
+  const create = !current && mode !== 'login'
+  return (
+    <div className="field">
+      <div className="row password-label">
+        <label htmlFor={id}>{label}</label>
+        {create && <span className="muted" id={id + '-hint'}>10+ characters</span>}
+      </div>
+      <div className="password-entry">
+        <input id={id} type={visible ? 'text' : 'password'} name={current ? 'currentPassword' : 'password'}
+          autoComplete={create ? 'new-password' : 'current-password'} enterKeyHint={current && mode === 'password' ? 'next' : 'go'}
+          autoCapitalize="none" spellCheck={false} autoCorrect="off" required minLength={create ? 10 : 1}
+          maxLength={256} aria-describedby={create ? id + '-hint' : undefined}/>
+        <button type="button" className="icon-btn" aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+          onPointerDown={event => event.preventDefault()} onClick={() => setVisible(!visible)}>
+          {visible ? <EyeOff size={17}/> : <Eye size={17}/>}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function AccountDialog({ games, onDisconnect, user, openImport, quickStart, onAvatar, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
   const [username, setUsername] = useState(user?.username ?? '')
   const [name, setName] = useState(user?.name ?? '')
@@ -69,17 +96,17 @@ export function AccountDialog({ games, onDisconnect, user, openImport, quickStar
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (profile && !changed) return
+    if (busy || (profile && !changed)) return
     const body = Object.fromEntries(new FormData(event.currentTarget))
     if (!user) return request(`/api/${mode}`, 'POST', body)
     return request('/api/account', deleting ? 'DELETE' : 'PATCH', body)
   }
 
   return (
-    <form key={mode} className="stack" onSubmit={submit} aria-busy={busy}>
-      <div className="row">
+    <form key={mode} className="stack account-form" data-mode={mode} onSubmit={submit} aria-busy={busy}>
+      <div className="row account-heading">
         <h2 id="dialog-title">{titles[mode]}</h2>
-        {profile && <button type="button" className="link" onClick={quickStart}>Quick start</button>}
+        {profile && <button type="button" className="link push" disabled={busy} onClick={quickStart}>Quick start</button>}
       </div>
       {profile && user && <>
         <AvatarPicker user={user} games={games.filter(game => !game.hidden)} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
@@ -88,8 +115,6 @@ export function AccountDialog({ games, onDisconnect, user, openImport, quickStar
           <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or sync</button>
         </div>
         {message && <p role="status" className="muted">{message}</p>}
-        {profiles && !sources.some(source => profiles[source]) && !games.some(game => game.externalId && !game.detached) &&
-          <p className="muted">No profiles linked yet.</p>}
         {profiles && sources.map(source => (
           <Connection key={source} source={source} profile={profiles[source]} games={games}
             busy={busy} setBusy={setBusy} onDisconnect={(_, removed) => {
@@ -99,43 +124,31 @@ export function AccountDialog({ games, onDisconnect, user, openImport, quickStar
             }}/>
         ))}
       </>}
-      {!user && <p className="muted">Your personal library is separate from the guest library on this device.</p>}
+      {!user && <p className="muted">Guest games stay on this device, separate from your account.</p>}
       {deleting && <p>This permanently deletes your account, games and notes. Enter your password to confirm.</p>}
       {(profile || mode === 'register') && (
         <label className="field">
           Display name
-          <input name="name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} required maxLength={50} />
+          <input name="name" autoComplete="nickname" enterKeyHint="next" value={name} onChange={event => setName(event.target.value)} required maxLength={50} />
         </label>
       )}
       {profile && <label className="field">Public username
-        <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false}
+        <input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="next"
           required minLength={3} maxLength={30} pattern="[a-z0-9_\-]{3,30}"
           title="Use 3 to 30 letters, numbers, underscores or hyphens"
           value={username} onChange={event => setUsername(event.target.value.toLowerCase())}/>
-        <span className="muted">Tier list address /tier-list/{username}</span>
+        <span className="muted">Tier list link /tier-list/{username}</span>
       </label>}
       {(!user || profile) && (
         <label className="field">
           Email
-          <input type="email" name="email" autoComplete="username" required maxLength={254}
+          <input type="email" name="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254}
+            enterKeyHint={!profile || changingEmail ? 'next' : 'done'}
             value={email} onChange={event => setEmail(event.target.value)} />
         </label>
       )}
-      {(changingEmail || mode === 'password' || deleting) && (
-        <label className="field">
-          Current password
-          <input type="password" name="currentPassword" autoComplete="current-password" required maxLength={256} />
-        </label>
-      )}
-      {(!user || mode === 'password') && (
-        <label className="field">
-          {user ? 'New password' : 'Password'}
-          <input type="password" name="password" required maxLength={256}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            minLength={mode === 'login' ? 1 : 10} />
-          {mode !== 'login' && <span className="muted">At least 10 characters</span>}
-        </label>
-      )}
+      {(changingEmail || mode === 'password' || deleting) && <PasswordField mode={mode} current/>}
+      {(!user || mode === 'password') && <PasswordField mode={mode}/>}
       {error && <p className="error" role="alert">{error}</p>}
       {(!profile || changed) && <button type="submit" className={deleting ? 'btn danger' : 'btn primary'} disabled={busy}>
         {busy ? 'Please wait…' : profile ? 'Save changes' : titles[mode]}
@@ -143,7 +156,7 @@ export function AccountDialog({ games, onDisconnect, user, openImport, quickStar
       {!user ? (
         <button type="button" className="link" disabled={busy}
           onClick={() => show(mode === 'login' ? 'register' : 'login')}>
-          {mode === 'login' ? 'Create an account' : 'Already have an account? Sign in'}
+          {mode === 'login' ? 'Create an account' : 'Sign in instead'}
         </button>
       ) : profile ? (
         <>

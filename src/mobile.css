@@ -1,0 +1,86 @@
+.mobile-nav { display: none; }
+.mobile-menu h2 { margin-bottom: 14px; }
+.mobile-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  min-height: 51px;
+  gap: 14px;
+  font-size: 15px;
+  font-weight: 520;
+}
+.mobile-menu button + button { border-top: 1px solid #302838; }
+.mobile-menu button svg { width: 20px; height: 20px; color: var(--rose); }
+.mobile-menu button svg:last-child { margin-left: auto; width: 16px; color: var(--muted); }
+@media (min-width: 520px) and (max-height: 460px) {
+  .mobile-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .mobile-menu h2 { grid-column: 1 / -1; }
+  .mobile-menu button:nth-of-type(2) { border-top: 0; }
+}
+
+@media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
+  :root {
+    --mobile-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    --sheet-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(var(--mobile-nav-height) + 12px);
+  }
+  #root:has(> .mobile-nav) { padding-bottom: var(--mobile-nav-height); }
+  .topbar { min-height: 62px; padding: 6px 0; margin-bottom: 0; }
+  .topbar nav { display: none; }
+  .sky { padding-top: env(safe-area-inset-top, 0px); }
+  .mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    position: fixed;
+    z-index: 10;
+    inset: auto 0 0;
+    height: var(--mobile-nav-height);
+    padding: 0 max(5px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(5px, env(safe-area-inset-left));
+    background: #121019f5;
+    backdrop-filter: blur(22px);
+    border-top: 1px solid #ffffff13;
+  }
+  .mobile-nav button {
+    display: grid;
+    grid-template-rows: 24px 16px;
+    place-items: center;
+    align-content: center;
+    height: 100%;
+    gap: 4px;
+    color: #b7afc3;
+    font-size: clamp(11px, 3vw, 12px);
+    line-height: 16px;
+    letter-spacing: -.015em;
+    font-weight: 520;
+  }
+  .mobile-nav [aria-current] { color: #ffaca1; }
+  .mobile-nav svg { width: 24px; height: 24px; stroke-width: 1.7; }
+  .mobile-nav .lucide-compass { width: 22px; height: 22px; }
+  .mobile-nav [aria-current] svg { stroke-width: 2; fill: #ff9f981f; }
+  body:has(.bulk) .mobile-nav { display: none; }
+  .toast { bottom: calc(var(--mobile-nav-height) + 12px); padding: 6px 12px; min-height: 48px; }
+  .toast button { min-height: 40px; min-width: 30px; align-items: center; justify-content: center; }
+  dialog[open]:modal {
+    margin: auto auto 0;
+    width: min(100%, 540px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    animation-name: sheet-open;
+  }
+  dialog[open]:has(.time-picker) { width: min(100%, 760px); }
+  dialog .dialog-body { padding: 22px clamp(16px, 5vw, 25px) var(--sheet-bottom); }
+  dialog .close { top: 12px; right: 10px; height: 44px; width: 44px; }
+  dialog h2 { margin-right: 34px; }
+  dialog :is(input, textarea):not([type=checkbox]), .search input { font-size: 16px; }
+  dialog .btn { min-height: 44px; }
+  @media (pointer: coarse) {
+    body:has(main :is(input:not([type="checkbox"]), textarea):focus) .mobile-nav { display: none; }
+  }
+}
+@media (min-width: 540px) and (max-height: 460px) {
+  dialog .dialog-body { padding-block: 14px var(--sheet-bottom, 14px); }
+  dialog .close { top: 5px; }
+}
+@keyframes sheet-open { from { opacity: .6; translate: 0 32px; } }

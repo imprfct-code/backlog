@@ -1,6 +1,43 @@
 import { resolveStatus } from '../shared'
 import { catalog } from '../catalog'
-import type { CatalogGame, Game, GameInput, Platform, Status } from '../shared'
+import type { CatalogGame, Game, GameInput, GameTimes, Platform, PlayPlan, Status } from '../shared'
+
+const hoursByCover = new Map(catalog.map(game => [game.cover, game.hours]))
+const hoursByTitle = new Map(catalog.map(game => [game.title, game.hours]))
+
+export function gameEstimate(
+  game: Pick<GameInput, 'title' | 'cover' | 'hours'>,
+  times: GameTimes | undefined,
+  goal: PlayPlan['goal'] = 'main',
+): { minutes: number, sourceId?: number } | undefined {
+  const minutes = times?.[goal]
+  if (goal === 'main') {
+    // Catalog entries prefill hours. Only a personal estimate overrides the time lookup.
+    const preset = hoursByCover.get(game.cover) ?? hoursByTitle.get(game.title)
+    const hours = game.hours ?? preset
+    if (hours && (!minutes || hours !== preset)) return {minutes: Math.round(hours * 60)}
+  }
+  if (minutes) return {minutes, sourceId: times.id}
+}
+
+export function timeLeft(game: Game, times?: GameTimes) {
+  if (game.status !== 'Backlog' && game.status !== 'Playing' && game.status !== 'Paused') return
+  const story = gameEstimate(game, times)
+  if (story && story.minutes > game.minutes) return story.minutes - game.minutes
+}
+
+function searchKey(text: string) {
+  return text.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}+#]/gu, '')
+}
+
+export function matchesTitle(title: string, query: string) {
+  if (!query.trim()) return true
+  const key = searchKey(title)
+  return query.trim().split(/\s+/).every(word => {
+    const term = searchKey(word)
+    return term ? key.includes(term) : title.includes(word)
+  })
+}
 
 export function newGame(entry?: Partial<CatalogGame>, platform: Platform = 'Steam'): GameInput {
   return {

@@ -1,10 +1,10 @@
 import * as motion from 'motion/react-m'
 import { useState } from 'react'
-import { Check, ChevronRight, CircleX, ExternalLink, MapPinned, PinOff, Play, Route } from 'lucide-react'
+import { Check, ChevronRight, ExternalLink, MapPinned, PinOff, Play, Route, X } from 'lucide-react'
 import type { Game, GameTimes, PlayPlan } from '../shared'
 import { Cover } from './ui'
-import { duration } from './games'
-import { stepDates, stepSlots } from './plan'
+import { duration, gameEstimate } from './games'
+import { localDate, stepDates, stepSlots } from './plan'
 import './play-plan.css'
 
 const short = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -17,6 +17,15 @@ export const strategies = { balanced: 'Balanced', quantity: 'Finish more games',
 type Props = {
   plan: PlayPlan
   games: Game[]
+}
+
+export function TimeSource({id, title}: {id?: number, title: string}) {
+  if (!id) return null
+  return (
+    <a className="time-source" href={'https://howlongtobeat.com/game/' + id}
+      aria-label={'View ' + title + ' on HowLongToBeat'} title="View on HowLongToBeat"
+      target="_blank" rel="noreferrer"><ExternalLink size={15}/></a>
+  )
 }
 
 function stops(plan: PlayPlan, games: Game[]) {
@@ -33,16 +42,31 @@ function stops(plan: PlayPlan, games: Game[]) {
   })
 }
 
+export function nextPlannedGame(plan: PlayPlan, games: Game[]) {
+  return stops(plan, games).find(stop => stop.ready)?.game
+}
+
+function progress(route: ReturnType<typeof stops>, deadline: string) {
+  const finished = route.filter(({game}) => done(game)).length
+  const dropped = route.filter(({game}) => game.status === 'Dropped').length
+  let title = 'Your play plan'
+  if (finished === route.length) title = 'Plan complete'
+  else if (finished + dropped === route.length) title = 'Plan ended'
+  else if (deadline < localDate()) title = 'Plan overdue'
+  const summary = finished + ' of ' + route.length + ' finished' + (dropped ? ' · ' + dropped + ' dropped' : '')
+  return {title, summary}
+}
+
 export function PlanBar({plan, games, open}: Props & {open: () => void}) {
   const route = stops(plan, games)
   const next = route.filter(stop => stop.ready)
-  const finished = route.filter(({game}) => done(game)).length
+  const {title, summary} = progress(route, plan.deadline)
   return (
     <button className="plan-bar" onClick={open} aria-label="View pinned plan">
       <MapPinned size={20}/>
       <span className="plan-caption">
-        <strong>{finished === route.length ? 'Plan complete' : 'Your play plan'}</strong>
-        <span>{finished} of {route.length} finished by {full.format(Date.parse(plan.deadline))}</span>
+        <strong>{title}</strong>
+        <span>{summary} · {full.format(Date.parse(plan.deadline))}</span>
       </span>
       <span className="plan-covers">
         {(next.length ? next : route.slice(0, 3)).map(({game}) => <span className="mini" key={game.id}><Cover game={game}/></span>)}
@@ -53,23 +77,28 @@ export function PlanBar({plan, games, open}: Props & {open: () => void}) {
   )
 }
 
-export function PlanSteps({plan, games, times, skip, edit, start, busy}: Props & {
+export function PlanSteps({plan, games, times, skip, edit, start, finish, busy}: Props & {
   times?: Record<string, GameTimes> | null
   skip?: (game: Game) => void
   edit?: (game: Game) => void
   start?: (game: Game) => void
+  finish?: (game: Game) => void
   busy?: boolean
 }) {
   const route = stops(plan, games)
   return (
     <motion.ol className="plan-steps" layoutScroll>
       {route.map(({game, minutes, date, slot, ready}, i) => {
-        const source = times?.[game.title]
+        const sourceId = gameEstimate(game, times?.[game.title], plan.goal)?.sourceId
+        const playing = game.status === 'Playing'
+        const action = playing ? finish : ready ? start : undefined
+        const label = playing ? 'Mark ' + game.title + ' as beaten' : 'Start ' + game.title
         const info = <>
           <span className="mini"><Cover game={game}/></span>
           <span className="match-info">
             <span className="game-title" title={game.title}>{game.title}</span>
             <span className="muted">{edit ? game.status : game.minutes ? duration(game.minutes) + ' played' : game.platform}</span>
+            <span className="plan-when">{duration(minutes)}<time dateTime={date} title={full.format(Date.parse(date))}>By {short.format(Date.parse(date))}</time></span>
           </span>
         </>
         return (
@@ -78,14 +107,12 @@ export function PlanSteps({plan, games, times, skip, edit, start, busy}: Props &
               {done(game) ? <Check size={14}/> : i + 1}
             </span>
             {edit ? <button className="step-info" onClick={() => edit(game)}>{info}</button> : <div className="step-info">{info}</div>}
-            <span className="plan-when">{duration(minutes)}<time dateTime={date} title={full.format(Date.parse(date))}>By {short.format(Date.parse(date))}</time></span>
             {skip ? <button className="icon-btn" onClick={() => skip(game)}
-              aria-label={'Skip ' + game.title} title="Find a different game"><CircleX size={16}/></button> :
-              ready && game.status !== 'Playing' && start ?
-                <button className="icon-btn plan-start" disabled={busy} onClick={() => start(game)}
-                  aria-label={'Start ' + game.title} title={'Start ' + game.title}><Play size={16}/></button> :
-                source && <a className="time-source" href={'https://howlongtobeat.com/game/' + source.id}
-                  target="_blank" rel="noreferrer" aria-label={'View ' + game.title + ' on HowLongToBeat'}><ExternalLink size={15}/></a>}
+              aria-label={'Skip ' + game.title} title="Find a different game"><X size={17}/></button> :
+              action ? <button className="icon-btn plan-action" disabled={busy} data-playing={playing}
+                onClick={() => action(game)} aria-label={label} title={label}>
+                {playing ? <Check size={17}/> : <Play size={16}/>}
+              </button> : <TimeSource id={sourceId} title={game.title}/>}
           </motion.li>
         )
       })}
@@ -93,16 +120,19 @@ export function PlanSteps({plan, games, times, skip, edit, start, busy}: Props &
   )
 }
 
-export function PinnedPlan({plan, games, times, start, edit, change, unpin}: Props & {
+export function PinnedPlan({plan, games, times, start, finish, edit, change, unpin}: Props & {
   times?: Record<string, GameTimes> | null
   start: (games: Game[]) => Promise<void>
+  finish: (game: Game) => Promise<void>
   edit: (game: Game) => void
   change: () => void
   unpin: () => Promise<void>
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const pending = stops(plan, games).filter(({ready, game}) => ready && game.status !== 'Playing').map(stop => stop.game)
+  const route = stops(plan, games)
+  const {title, summary} = progress(route, plan.deadline)
+  const pending = route.filter(({ready, game}) => ready && game.status !== 'Playing').map(stop => stop.game)
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -114,17 +144,21 @@ export function PinnedPlan({plan, games, times, start, edit, change, unpin}: Pro
 
   return (
     <div className="stack pinned-plan">
-      <h2 id="dialog-title">Your play plan</h2>
+      <h2 id="dialog-title">{title}</h2>
       <p className="muted">{goals[plan.goal]} in {duration(plan.budget)} by {full.format(Date.parse(plan.deadline))}</p>
       <p className="plan-priority">{strategies[plan.strategy]}<span>{plan.parallel} at a time</span></p>
-      <PlanSteps plan={plan} games={games} times={times} edit={edit} busy={busy} start={game => run(() => start([game]))}/>
-      {error && <p role="alert" className="error">{error}</p>}
-      {!!pending.length && <button className="btn primary" disabled={busy} onClick={() => run(() => start(pending))}>
-        <Play size={15}/><span>{pending.length === 1 ? 'Mark as playing' : 'Start ' + pending.length + ' games'}</span>
-      </button>}
-      <div className="row">
-        <button className="tool" disabled={busy} onClick={() => run(unpin)}><PinOff size={15}/>Unpin</button>
-        <button className="tool push" disabled={busy} onClick={change}><Route size={16}/>Replan</button>
+      <p className="muted" role="status">{summary}</p>
+      <PlanSteps plan={plan} games={games} times={times} edit={edit} busy={busy}
+        start={game => run(() => start([game]))} finish={game => run(() => finish(game))}/>
+      <div className="picker-footer">
+        {error && <p role="alert" className="error">{error}</p>}
+        {!!pending.length && <button className="btn primary" disabled={busy} onClick={() => run(() => start(pending))}>
+          <Play size={15}/>{pending.length === 1 ? 'Mark as playing' : 'Start ' + pending.length + ' games'}
+        </button>}
+        <div className="row">
+          <button className="tool" disabled={busy} onClick={() => run(unpin)}><PinOff size={15}/>Unpin</button>
+          <button className="tool push" disabled={busy} onClick={change}><Route size={16}/>Replan</button>
+        </div>
       </div>
     </div>
   )

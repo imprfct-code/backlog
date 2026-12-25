@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { useContext, useLayoutEffect, useState } from 'react'
 import { AnimatePresence, useReducedMotion } from 'motion/react'
 import * as motion from 'motion/react-m'
-import { Dices, ExternalLink, Minus, Pin, Play, Plus, RefreshCcw, Route } from 'lucide-react'
+import { ChevronDown, Dices, Minus, Pin, Play, Plus, RefreshCcw, Route, SlidersHorizontal } from 'lucide-react'
 import type { Game, GameTimes, PlayPlan } from '../shared'
 import { Deadline } from './Deadline'
 import { buildSteps, localDate } from './plan'
-import { goals, PlanSteps, strategies } from './PlayPlan'
+import { goals, PlanSteps, strategies, TimeSource } from './PlayPlan'
 import { Dropdown } from './Dropdown'
-import { duration } from './games'
-import { ActiveMark, Cover, PlatformIcon } from './ui'
+import { duration, gameEstimate } from './games'
+import { ActiveMark, Cover, DialogContainer, PlatformIcon } from './ui'
 import './picker.css'
 
 type Props = {
@@ -30,25 +30,43 @@ function nextWeek() {
 }
 const strategyOptions = Object.entries(strategies).map(([value, label]) => ({value, label}))
 const goalOptions = Object.entries(goals).map(([value, label]) => ({value, label}))
+const maxMinutes = 600_000
 type Goal = keyof typeof goals
+type Match = {game: Game, minutes: number, sourceId?: number}
 
-function deal(games: Game[], keep: Game[] = []) {
-  const cards = [...keep]
-  const pool = games.filter(game => !keep.some(card => card.id === game.id))
-  while (cards.length < 3 && pool.length) {
-    cards.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+function hoursValue(minutes: number) {
+  return String(Number((minutes / 60).toFixed(2)))
+}
+
+function shuffle(games: Game[], first?: Game) {
+  const cards = first ? games.filter(game => game.id !== first.id) : [...games]
+  for (let i = cards.length - 1; i > 0; i--) {
+    const index = Math.floor(Math.random() * (i + 1))
+    const card = cards[i]
+    cards[i] = cards[index]
+    cards[index] = card
   }
+  if (first) cards.unshift(first)
   return cards
 }
 
 type Hand = { cards: Game[], turn: number, direction: number }
 
-function PickDeck({hand, reroll}: {hand: Hand, reroll?: (direction: number) => void}) {
+function nextHand(hand: Hand, direction: number): Hand {
+  if (hand.cards.length < 2) return hand
+  const turn = hand.turn + 1
+  if (turn % hand.cards.length) return {...hand, turn, direction}
+  const cards = shuffle(hand.cards)
+  if (cards[0] === hand.cards.at(-1)) [cards[0], cards[1]] = [cards[1], cards[0]]
+  return {cards, turn, direction}
+}
+
+function PickDeck({hand, from, reroll}: {hand: Hand, from: number, reroll?: (direction: number) => void}) {
   const reduce = useReducedMotion()
   return (
     <div className="pick-deck" aria-hidden="true" title={reroll ? 'Swipe or drag to reroll' : undefined}>
       <AnimatePresence custom={hand.direction}>
-        {hand.cards.map((game, index) => (
+        {hand.cards.slice(from, from + 3).map((game, index) => (
           <motion.div className="small-cover" key={hand.turn + index} data-active={index === 0 && !!reroll}
             style={{zIndex: -hand.turn - index}}
             initial={reduce ? false : {opacity: 0, y: 10, rotate: 0, scale: .92}}
@@ -77,21 +95,17 @@ function PickDeck({hand, reroll}: {hand: Hand, reroll?: (direction: number) => v
   )
 }
 
-function Source({id, title}: {id: number, title: string}) {
-  return (
-    <a className="time-source" href={'https://howlongtobeat.com/game/' + id}
-      aria-label={'View ' + title + ' on HowLongToBeat'} title="View on HowLongToBeat"
-      target="_blank" rel="noreferrer"><ExternalLink size={15}/></a>
-  )
-}
-
 export default function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
-  const backlog = games.filter(game => game.status === 'Backlog')
-  const [hand, setHand] = useState<Hand>(() => ({cards: timed ? [] : deal(backlog), turn: 0, direction: -1}))
-  const pick = hand.cards[0]
+  const dialog = useContext(DialogContainer)
+  const [hand, setHand] = useState<Hand>(() => ({
+    cards: timed ? [] : shuffle(games.filter(game => game.status === 'Backlog')), turn: 0, direction: -1,
+  }))
+  const from = hand.turn % (hand.cards.length || 1)
+  const pick = hand.cards[from]
   const saved = timed ? plan : null
   const [planning, setPlanning] = useState(true)
-  const [hours, setHours] = useState(saved ? String(Number((saved.budget / 60).toFixed(2))) : '10')
+  const [expanded, setExpanded] = useState(false)
+  const [hours, setHours] = useState(saved ? hoursValue(saved.budget) : '10')
   const [deadline, setDeadline] = useState(() => saved && saved.deadline >= localDate() ? saved.deadline : nextWeek())
   const [strategy, setStrategy] = useState<PlayPlan['strategy']>(saved?.strategy ?? 'balanced')
   const [parallel, setParallel] = useState<PlayPlan['parallel']>(saved?.parallel ?? 3)
@@ -103,32 +117,37 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  function estimate(game: Game) {
-    const minutes = times?.[game.title]?.[goal]
-    return minutes ? minutes - (remaining ? game.minutes : 0) : null
+  useLayoutEffect(() => {
+    if (pick) dialog?.current?.scrollTo(0, 0)
+  }, [dialog, pick])
+
+  function estimate(game: Game): Match | undefined {
+    const value = gameEstimate(game, times?.[game.title], goal)
+    if (value) return {game, minutes: value.minutes - (remaining ? game.minutes : 0), sourceId: value.sourceId}
   }
 
-  const pool = includeStarted
-    ? games.filter(game => ['Playing', 'Paused', 'Backlog'].includes(game.status))
-    : backlog.filter(game => !game.minutes)
+  const playable = timed && !pick ? games.filter(game => ['Playing', 'Paused', 'Backlog'].includes(game.status)) : []
+  const pool = includeStarted ? playable : playable.filter(game => game.status === 'Backlog' && !game.minutes)
   const limit = Math.round(Number(hours) * 60)
   const today = localDate()
   const days = (Date.parse(deadline) - Date.parse(today)) / 86_400_000 + 1
-  const invalid = !Number.isFinite(limit) || limit < 1 || limit > 600000
+  const invalid = !Number.isFinite(limit) || limit < 1 || limit > maxMinutes
   const tooShort = planning && limit > days * 1440
-  const matches: {game: Game, minutes: number}[] = []
+  const matches: Match[] = []
+  let closest: Match | undefined
   let missing = 0
   let pastEstimate = false
-  if (timed && times) {
+  if (timed && times !== undefined) {
     for (const game of pool) {
-      const minutes = estimate(game)
-      if (minutes === null) missing++
-      else if (minutes <= 0) pastEstimate = true
-      else if (minutes <= limit) matches.push({game, minutes})
+      const match = estimate(game)
+      if (!match) missing++
+      else if (match.minutes <= 0) pastEstimate = true
+      else if (match.minutes <= limit) matches.push(match)
+      else if (!closest || match.minutes < closest.minutes) closest = match
     }
     matches.sort((a, b) => a.minutes - b.minutes)
   }
-  const options = timed ? matches.map(match => match.game) : backlog
+  const options = matches.map(match => match.game)
   const steps = timed && planning && !invalid && !tooShort
     ? buildSteps(matches.filter(({game}) => !skipped.includes(game.id)), limit, strategy)
     : []
@@ -142,28 +161,55 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
     catch (err) { setError((err as Error).message); setBusy(false) }
   }
 
-  function choose(cards: Game[], direction = -1) {
+  function choose(games: Game[], first?: Game) {
     setError('')
-    setHand({cards, turn: hand.turn + 1, direction})
+    setHand({cards: shuffle(games, first), turn: 0, direction: -1})
   }
 
   function reroll(direction: number) {
-    choose(deal(options, hand.cards.slice(1)), direction)
+    setError('')
+    setHand(nextHand(hand, direction))
+  }
+
+  function suggestChange() {
+    if (closest && closest.minutes <= maxMinutes) return <>
+      <p className="muted">{closest.game.title} needs about {duration(closest.minutes)}{remaining && closest.game.minutes ? ' more' : ''}.</p>
+      {planning && closest.minutes > days * 1440 ? <p className="muted">Choose a later date to fit this game.</p> :
+        <button className="btn" onClick={() => setHours(hoursValue(closest.minutes))}>Use {duration(closest.minutes)}</button>}
+    </>
+    if (pastEstimate) return <>
+      <p className="muted">You’ve already played past the estimated time.</p>
+      <button className="link" onClick={() => setRemaining(false)}>Use full estimates</button>
+    </>
+    if (goal !== 'main') return <button className="link" onClick={() => setGoal('main')}>Try main story instead</button>
+    if (!missing) return <p className="muted">These games exceed the 10,000-hour limit.</p>
+    return <>
+      <p className="muted">Add a main story estimate in a game’s details to include it here.</p>
+      {pool.length === 1 && <button className="link" onClick={() => edit(pool[0])}>Open game details</button>}
+    </>
   }
 
   function timeResults() {
-    if (!pool.length) return <button className="link" onClick={add}>Add a game to your backlog</button>
+    if (!playable.length) return <button className="link" onClick={add}>Add a game to your backlog</button>
+    if (!pool.length) return <button className="link" onClick={() => setIncludeStarted(true)}>Include games in progress</button>
     if (times === undefined) return <p role="status" className="muted">Loading HowLongToBeat estimates…</p>
-    if (times === null) return (
-      <p role="alert" className="error">Couldn’t load HowLongToBeat estimates. <button className="link" onClick={retryTimes}>Try again</button></p>
-    )
     if (invalid) return <p className="muted" role="alert">Enter between one minute and 10,000 hours.</p>
     if (tooShort) return <p className="muted" role="alert">Choose a later date or reduce the hours to fit {days === 1 ? 'one day' : days + ' days'}.</p>
-    const source = <p className="muted time-credit">HowLongToBeat estimates{missing > 0 && <span>{missing} unavailable</span>}</p>
+    const planned = planning ? new Set(steps.map(step => step.id)) : null
+    const shown = planned ? matches.filter(match => planned.has(match.game.id)) : matches
+    const savedCount = shown.filter(match => !match.sourceId).length
+    const source = <>
+      {times === null && <p role="status" className="muted">
+        HowLongToBeat is unavailable. <button className="link" onClick={retryTimes}>Try again</button>
+      </p>}
+      {shown.length > 0 && <p className="muted time-credit">
+        {!savedCount ? 'HowLongToBeat estimates' : savedCount === shown.length ? 'Saved estimates' : 'Saved and HowLongToBeat estimates'}
+        {missing > 0 && <span>{missing} without estimates</span>}
+      </p>}
+    </>
     if (!matches.length) return <>
-      <p>No games fit yet.</p>
-      <p className="muted">{pastEstimate ? 'Turn off “Subtract time played” to include games past their estimate.' :
-        'Try more hours, a different goal or include games in progress.'}</p>
+      <p>{missing === pool.length ? 'No estimates for this goal.' : 'No games fit yet.'}</p>
+      {suggestChange()}
       {source}
     </>
     if (planning) return <>
@@ -176,22 +222,21 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
       </div>
       {steps.length > 0 ? <PlanSteps games={games} plan={draft} skip={game => setSkipped([...skipped, game.id])}/> :
         <p className="muted">You skipped all matching games.</p>}
-      {!!skipped.length && <button className="link" onClick={() => setSkipped([])}>Restore skipped games ({skipped.length})</button>}
       {source}
-      {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn primary" disabled={busy || !steps.length} onClick={savePlan}>
-        <Pin size={16}/>{saved ? 'Replace pinned plan' : 'Pin to library'}
-      </button>
+      <div className="picker-footer">
+        {!!skipped.length && <button className="link" onClick={() => setSkipped([])}>Restore skipped games ({skipped.length})</button>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn primary" disabled={busy || !steps.length} onClick={savePlan}>
+          <Pin size={16}/>{saved ? 'Replace pinned plan' : 'Pin to library'}
+        </button>
+      </div>
     </>
     return (
       <>
-        <button className="btn primary" onClick={() => choose(deal(options))}>
-          <Dices size={17}/>Pick from {matches.length} {matches.length === 1 ? 'game' : 'games'}
-        </button>
         <div className="time-matches">
-          {matches.slice(0, visible).map(({game, minutes}) => (
+          {matches.slice(0, visible).map(({game, minutes, sourceId}) => (
             <div key={game.id} className="time-match">
-              <button onClick={() => choose(deal(options, [game]))}>
+              <button onClick={() => choose(options, game)}>
                 <span className="mini"><Cover game={game}/></span>
                 <span className="match-info">
                   <span className="game-title">{game.title}</span>
@@ -199,17 +244,24 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
                 </span>
                 <span className="time">{duration(minutes)}</span>
               </button>
-              <Source id={times[game.title].id} title={game.title}/>
+              <TimeSource id={sourceId} title={game.title}/>
             </div>
           ))}
           {matches.length > visible && <button className="btn wide" onClick={() => setVisible(visible + 40)}>Show more</button>}
         </div>
         {source}
+        <div className="picker-footer">
+          <button className="btn primary" onClick={() => choose(options)}>
+            <Dices size={17}/>Pick from {matches.length} {matches.length === 1 ? 'game' : 'games'}
+          </button>
+        </div>
       </>
     )
   }
 
   if (!pick && timed) {
+    const settings = planning ? strategies[strategy] + ' · ' + parallel + ' at once'
+      : !includeStarted ? 'Unplayed only' : remaining ? 'Time left' : 'Full estimates'
     return (
       <div className="time-picker">
         <h2 id="dialog-title">Pick by time</h2>
@@ -223,9 +275,6 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
                 {!planning && <ActiveMark group="pick-mode"/>}<Dices size={16}/>One game
               </button>
             </div>
-            {planning && <div className="field">Finish by
-              <Deadline value={deadline} onChange={setDeadline}/>
-            </div>}
             <div className="field">
               <label htmlFor="hours-available">{planning ? 'Total hours available' : 'Hours available'}</label>
               <div className="hour-stepper">
@@ -234,7 +283,7 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
                 <input id="hours-available" type="number" step="any" min="0" max="10000" inputMode="decimal"
                   required value={hours} onChange={event => setHours(event.target.value)}
                   onKeyDown={event => {
-                    if (event.key === 'Enter' && !planning && !invalid && !event.repeat && options.length) choose(deal(options))
+                    if (event.key === 'Enter' && !planning && !invalid && !event.repeat && options.length) choose(options)
                   }}/>
                 <button aria-label="One hour more" disabled={Number(hours) >= 10000}
                   onClick={() => setHours(String(Number(hours) + 1))}><Plus size={16}/></button>
@@ -244,32 +293,43 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
                   onClick={() => setHours(String(h))}>{h}h</button>)}
               </div>
             </div>
-            <div className="field">Goal
-              <Dropdown label="Goal" value={goal} options={goalOptions} onChange={value => setGoal(value as Goal)}/>
+            <div className="time-goal">
+              {planning && <div className="field">Finish by
+                <Deadline value={deadline} onChange={setDeadline}/>
+              </div>}
+              <div className="field">Goal
+                <Dropdown label="Goal" value={goal} options={goalOptions} onChange={value => setGoal(value as Goal)}/>
+              </div>
             </div>
-            {planning && <>
-              <div className="field">Priority
-                <Dropdown label="Priority" value={strategy} options={strategyOptions}
-                  onChange={value => setStrategy(value as PlayPlan['strategy'])}/>
-              </div>
-              <div className="parallel-setting">
-                Games at once
-                <div role="group" aria-label="Games at once" className="pick-mode">
-                  {([1, 2, 3] as const).map(count =>
-                    <button key={count} aria-pressed={count === parallel} onClick={() => setParallel(count)}>
-                      {count === parallel && <ActiveMark group="parallel-count"/>}{count}
-                    </button>)}
+            <button className="picker-options" aria-controls="picker-settings" aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}>
+              <SlidersHorizontal size={15}/>Options<span>{settings}</span><ChevronDown size={15}/>
+            </button>
+            <div className="picker-settings" id="picker-settings">
+              {planning && <>
+                <div className="field">Priority
+                  <Dropdown label="Priority" value={strategy} options={strategyOptions}
+                    onChange={value => setStrategy(value as PlayPlan['strategy'])}/>
                 </div>
-              </div>
-            </>}
-            <label className="picker-toggle">
-              <input type="checkbox" checked={includeStarted} onChange={event => setIncludeStarted(event.target.checked)}/>
-              Include games in progress
-            </label>
-            <label className="picker-toggle">
-              <input type="checkbox" checked={remaining} onChange={event => setRemaining(event.target.checked)}/>
-              Subtract time played
-            </label>
+                <div className="parallel-setting">
+                  Games at once
+                  <div role="group" aria-label="Games at once" className="pick-mode">
+                    {([1, 2, 3] as const).map(count =>
+                      <button key={count} aria-pressed={count === parallel} onClick={() => setParallel(count)}>
+                        {count === parallel && <ActiveMark group="parallel-count"/>}{count}
+                      </button>)}
+                  </div>
+                </div>
+              </>}
+              <label className="picker-toggle">
+                <input type="checkbox" checked={includeStarted} onChange={event => setIncludeStarted(event.target.checked)}/>
+                Include games in progress
+              </label>
+              <label className="picker-toggle">
+                <input type="checkbox" checked={remaining} onChange={event => setRemaining(event.target.checked)}/>
+                Subtract time played
+              </label>
+            </div>
           </div>
           <div className="time-results">{timeResults()}</div>
         </div>
@@ -285,37 +345,41 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
     </div>
   )
 
-  const minutes = estimate(pick)
-  const source = times?.[pick.title]
+  const match = estimate(pick)
   return (
-    <div className="stack">
+    <div className="stack pick-result">
       <h2 id="dialog-title">{timed ? 'Fits your time' : 'Your random pick'}</h2>
       <div className="pick">
-        <PickDeck hand={hand} reroll={hand.cards.length > 1 && !busy ? reroll : undefined}/>
+        <PickDeck hand={hand} from={from} reroll={hand.cards.length > 1 && !busy ? reroll : undefined}/>
         <div className="pick-info" aria-live="polite" aria-atomic="true">
           <h3 title={pick.title} key={pick.id}>{pick.title}</h3>
-          <p className="muted row"><PlatformIcon platform={pick.platform}/>{pick.platform}{pick.genre && <span>{pick.genre}</span>}</p>
-          {source && minutes !== null && minutes > 0 ? <p className="row">
+          <p className="muted row">
+            <span className="row"><PlatformIcon platform={pick.platform}/>{pick.platform}</span>
+            {pick.genre && <span>{pick.genre}</span>}
+          </p>
+          {match && match.minutes > 0 ? <p className="row">
             <span>{goals[goal]}</span>
-            <span>~{duration(minutes)}{remaining && pick.minutes > 0 ? ' left' : ''}</span>
-            <Source id={source.id} title={pick.title}/>
+            <span>~{duration(match.minutes)}{remaining && pick.minutes > 0 ? ' left' : ''}</span>
+            <TimeSource id={match.sourceId} title={pick.title}/>
           </p> : <p>{pick.minutes ? duration(pick.minutes) + ' played' : 'Unplayed'}</p>}
         </div>
         <button className="link" onClick={() => edit(pick)}>Game details</button>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="row pick-actions">
-        {hand.cards.length > 1 && <button className="btn" disabled={busy}
-          onClick={() => reroll(-1)}>
-          <RefreshCcw size={15}/> Reroll
-        </button>}
-        <button className="btn primary wide" disabled={busy} onClick={async () => {
-          setBusy(true)
-          try { await start(pick) }
-          catch (err) { setError((err as Error).message); setBusy(false) }
-        }}><Play size={15}/>{pick.status === 'Playing' ? 'Keep playing' : 'Mark as playing'}</button>
+      <div className="picker-footer">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row pick-actions">
+          {hand.cards.length > 1 && <button className="btn" disabled={busy}
+            onClick={() => reroll(-1)}>
+            <RefreshCcw size={15}/> Reroll
+          </button>}
+          <button className="btn primary wide" disabled={busy} onClick={async () => {
+            setBusy(true)
+            try { await start(pick) }
+            catch (err) { setError((err as Error).message); setBusy(false) }
+          }}><Play size={15}/>{pick.status === 'Playing' ? 'Keep playing' : 'Mark as playing'}</button>
+        </div>
+        {timed && <button className="link" disabled={busy} onClick={() => choose([])}>Back to matches</button>}
       </div>
-      {timed && <button className="link" disabled={busy} onClick={() => choose([])}>Back to matches</button>}
     </div>
   )
 }

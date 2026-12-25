@@ -1,12 +1,14 @@
-.wishlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 18px; }
+.wishlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 18px; overflow-wrap: anywhere; }
 .wish-heading { display: flex; align-items: center; gap: 14px 28px; flex-wrap: wrap; }
 .wish-heading .section-title { margin: 0; }
 .wish-heading .section-title span { color: var(--muted); font-size: 15px; font-weight: 500; letter-spacing: 0; vertical-align: middle; }
-.wish-heading .search { flex: 1 1 240px; max-width: 365px; height: 40px; padding-inline: 13px; }
-.wish-heading input { font-size: 14px; }
+.wish-heading .search { flex: 1 1 240px; max-width: 365px; height: 40px; padding-inline: 13px; color: var(--muted); }
+.wish-heading .search input { font-size: 14px; }
+.wish-heading .search input::placeholder { color: var(--muted); }
+.wish-heading .search button { width: 42px; height: 100%; align-items: center; justify-content: center; margin-right: -12px; }
 .wishlist section { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .wishlist h2 { font-size: 21px; letter-spacing: -.04em; }
-.wish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 22px 32px; }
+.wish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); align-items: start; gap: 22px 32px; }
 .wish {
   display: grid;
   grid-template-columns: clamp(78px, 8cqw, 100px) minmax(0, 1fr);
@@ -16,24 +18,40 @@
 }
 .wish .poster {
   width: 100%;
+  align-self: start;
   box-shadow: -2px 0 #51475a, -4px 1px #231c2e, 0 6px 12px #05040b66;
   transition: transform .2s var(--settle);
 }
 .wish .placeholder { font-size: 0; gap: 0; }
 .wish:has(button:is(:hover, :focus-visible)) .poster { transform: translateY(-3px) rotate(-2deg); }
-.wish h3 { font-size: 17px; overflow-wrap: anywhere; }
-.wish .muted { margin-top: 5px; }
-.wish-date, .wish-owned, .wish-actions, .wish-actions button { display: flex; align-items: center; gap: 7px; }
-.wish-owned { color: #9bd8bd; overflow-wrap: anywhere; }
-.wish-actions { margin-top: 10px; font-size: 13px; font-weight: 550; flex-wrap: wrap; }
-.wish-actions button { min-height: 36px; }
-.wish-actions button:not(.icon-btn) { color: var(--rose); }
+.wish h3 { font-size: 17px; }
+.wish .muted { margin-top: 5px; color: #c2b8cc; }
+.wish-date, .wish-actions, .wish-actions button { display: flex; align-items: center; gap: 7px; }
+.wish-date svg { flex: none; }
+.wish-actions { margin-top: 8px; font-size: 13px; font-weight: 550; color: var(--rose); flex-wrap: wrap; }
+.wish-actions button { min-height: 38px; border-radius: 7px; }
+.wish-actions .wish-owned { color: #9bd8bd; }
+.wish-actions .icon-btn { width: 38px; color: #c2b8cc; }
 .wish-actions button:hover:not(:disabled) { color: #fff0e9; }
-.wish-manual { justify-self: start; text-align: left; min-height: 40px; overflow-wrap: anywhere; }
+.wish-manual { justify-self: start; max-width: 100%; text-align: left; min-height: 40px; }
+.wish-move { grid-template-columns: minmax(0, 1fr); }
+.wish-move .row > div { min-width: 0; }
+.wish-move .small-cover { flex: 0 0 60px; }
+.wish-move .placeholder { font-size: 0; gap: 0; }
+.wish-move .row p { color: #d3c8d8; }
 
-@container (max-width: 480px) {
-  .wish-heading .search { max-width: none; flex-basis: 100%; }
+@container (max-width: 650px) {
+  .wishlist { gap: 20px; }
+  .wish-heading .search { height: 44px; max-width: none; }
   .wish-heading .search input { font-size: 16px; }
-  .wish { gap: 13px; }
-  .wish-actions { gap: 3px; }
+  .wish-grid { gap: 0; }
+  .wish { gap: 14px; }
+  .wish + .wish { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+  .wish-actions button, .wishlist section .link { min-height: 44px; }
+  .wish-actions button { padding-inline: 11px; background: #2c202c; }
+  .wish-actions .wish-owned { background: #162b25; }
+  .wish-actions .icon-btn { margin-left: auto; width: 44px; background: var(--panel); }
+}
+@container (max-width: 480px) {
+  .wish-heading .search { flex-basis: 100%; }
 }

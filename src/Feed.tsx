@@ -3,7 +3,7 @@ import { ArrowRight, Clock3, Plus, Star } from 'lucide-react'
 import { catalog, catalogId } from '../catalog'
 import type { CatalogGame, FeedReview, Game, GameTimes } from '../shared'
 import { api } from './api'
-import { duration } from './games'
+import { duration, gameEstimate } from './games'
 import { Cover } from './ui'
 import './feed.css'
 
@@ -38,17 +38,17 @@ function Review({ review }: { review: FeedReview }) {
     <article className="feed-review">
       <span className="poster"><Cover game={review}/></span>
       <div>
-        <h3>{review.title}</h3>
+        <h3 dir="auto">{review.title}</h3>
         <div className="row feed-byline">
           <span className="feed-stars" role="img" aria-label={review.rating + ' out of 5 stars'}>
             {[1, 2, 3, 4, 5].map(n => <Star key={n} size={14} fill={n <= review.rating ? 'currentColor' : 'none'}/>)}
           </span>
-          <strong>{review.author}</strong>
+          <strong dir="auto">{review.author}</strong>
           <span>{review.platform}</span>
           <time dateTime={new Date(review.updatedAt).toISOString()}>{date.format(review.updatedAt)}</time>
         </div>
-        <p dir="auto">{review.text}</p>
       </div>
+      <p dir="auto">{review.text}</p>
     </article>
   )
 }
@@ -94,7 +94,9 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
   const owned = new Map(games.map(game => [catalogId(game), game]))
   const included = (game: CatalogGame) => owned.has(game.appId) || !hidden.includes(game.appId)
   const recommendations = picks.filter(({ game }) => included(game))
-  const length = (game: CatalogGame) => times[game.title]?.main ?? game.hours * 60
+  function length(game: CatalogGame) {
+    return gameEstimate(owned.get(game.appId) ?? game, times[game.title])?.minutes ?? game.hours * 60
+  }
   const shortGames = catalog.filter(game => included(game) && length(game) < 300)
     .sort((a, b) => length(a) - length(b))
   function action(game: CatalogGame) {
@@ -138,7 +140,12 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
         {shortGames.map(game => (
           <button key={game.appId} onClick={() => open(game)} aria-label={action(game)}>
             <span className="mini"><Cover game={game}/></span>
-            <span>{game.title}<span className="muted">{game.genre}<span className="feed-length"><Clock3 size={12}/>{duration(length(game))}</span></span></span>
+            <span>
+              {game.title}
+              <span className="muted">
+                {game.genre}<span className="feed-length"><Clock3 size={12}/>{duration(length(game))}</span>
+              </span>
+            </span>
             {owned.has(game.appId) ? <ArrowRight size={16}/> : <Plus size={16}/>}
           </button>
         ))}

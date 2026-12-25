@@ -35,6 +35,7 @@
   grid-template-columns: var(--tier-height) minmax(0, 1fr);
   min-height: var(--tier-height);
 }
+.tier-board:has(.tier-label[data-long=true]) .tier-rank { grid-template-columns: min(28%, 124px) minmax(0, 1fr); }
 .tier-rank + .tier-rank { border-top: 1px solid var(--line); }
 .tier-rank:nth-child(6n+1), .tier-choices > :nth-child(6n+1) { --tier-color: #e79494; }
 .tier-rank:nth-child(6n+2), .tier-choices > :nth-child(6n+2) { --tier-color: #e6b084; }
@@ -57,10 +58,10 @@
 button.tier-label:hover { filter: brightness(1.08); }
 .tier-label:is(:hover, :focus-visible) > svg { opacity: .7; }
 .tier-name { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
-.tier-name button.tier-label:disabled { visibility: hidden; }
+.tier-name button.tier-label:disabled { display: none; }
 .tier-editor { display: flex; align-items: center; }
-.tier-editor.tier-label { position: absolute; inset: 0; text-align: center; }
-.tier-add { gap: 6px; height: 36px; color: var(--ink); font-size: 14px; font-weight: 500; }
+.tier-editor.tier-label { text-align: center; }
+.tier-add { gap: 6px; min-height: 36px; color: var(--ink); font-size: 14px; font-weight: 500; }
 .tier-add > svg { flex: none; }
 .tier-editor textarea, .tier-editor textarea:focus-visible {
   font: inherit;
@@ -71,7 +72,7 @@ button.tier-label:hover { filter: brightness(1.08); }
   padding: 0;
   resize: none;
   field-sizing: content;
-  max-height: 100%;
+  overflow-wrap: anywhere;
   scrollbar-width: none;
 }
 .tier-editor-actions {
@@ -107,6 +108,7 @@ button.tier-label:hover { filter: brightness(1.08); }
 }
 .tier-slots .tier-game { height: calc(var(--tier-height) - 2 * var(--tier-padding) - 1px); }
 button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
+.tier-scroll:focus-visible { background: #ffffff08; }
 .tier-game:active { cursor: grabbing; }
 .tier-game[data-before=true]::after {
   content: "";
@@ -123,8 +125,7 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   pointer-events: none;
 }
 .tier-game .placeholder {
-  overflow: hidden;
-  padding: 3px;
+  padding: 6px;
   align-content: safe center;
   font-family: inherit;
   font-size: 11px;
@@ -132,6 +133,13 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   line-height: 1.2;
 }
 .tier-game .placeholder svg { display: none; }
+button.tier-game .placeholder { min-height: inherit; height: auto; }
+button.tier-game:has(.placeholder) {
+  aspect-ratio: auto;
+  min-height: 72px;
+}
+.tier-slots button.tier-game:has(.placeholder) { width: min(132px, 100%); height: auto; }
+.tier-games button.tier-game:has(.placeholder) { grid-column: span 2; }
 .tier-pool {
   grid-template-columns: minmax(0, 1fr);
   position: sticky;
@@ -140,6 +148,7 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   grid-template-rows: auto auto minmax(0, 1fr);
   gap: 12px;
   height: calc(6 * var(--tier-height) + 2px);
+  max-height: max(260px, 100dvh - var(--mobile-nav-height, 0px) - 32px);
   padding: 12px 16px 16px;
 }
 .tier-pool > .row:first-child { min-height: 32px; }
@@ -152,42 +161,77 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   gap: 8px;
 }
 .tier-tools .search { width: 100%; height: 40px; }
+.tier-tools .dropdown { gap: 5px; padding-inline: 9px; }
 .tier-scroll { overflow-y: auto; padding: 3px; margin: -3px; scrollbar-width: thin; }
 .tier-games {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
   gap: 8px;
+  align-items: center;
 }
 .tier-scroll .btn { margin-top: 14px; }
 .tier-scroll p { padding-top: 20px; text-align: center; }
 .tier-choose h2 { overflow-wrap: anywhere; }
-.tier-choose p { margin-top: -12px; }
+.tier-choose .mini { width: 44px; }
 .tier-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
 .tier-choices .tier-label { border-radius: 5px; font-size: 16px; min-height: 44px; }
+.tier-choices:has([data-long=true]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tier-choices [aria-pressed=true] { transform: translateY(-4px); }
 @container tiers (max-width: 715px) {
+  .tier-top { gap: 3px 12px; margin: 0 0 10px; }
+  .tier-top > :first-child { width: 100%; }
+  .tier-top [role=status] { flex: 1; min-width: 0; }
+  .tier-top .tier-action { font-size: 13px; }
+  .tiers :is(.tier-action, .btn, .tier-editor) { min-height: 44px; }
+  .tier-editor-actions .icon-btn, .tier-top .tier-action { min-width: 44px; height: 44px; }
+  .tier-editor textarea, .tier-editor textarea:focus-visible { font-size: 16px; }
   .tier-layout {
-    --tier-height: 66px;
+    --tier-height: 58px;
     --tier-padding: 5px;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 12px;
   }
-  .tier-pool { position: static; height: auto; min-height: 200px; grid-template-rows: auto; }
-  .tier-scroll { overflow: visible; }
+  .tier-layout .tier-rank { min-height: 50px; }
+  .tier-slots button.tier-game { height: 66px; }
+  .tier-pool {
+    grid-row: 1;
+    position: static;
+    height: auto;
+    max-height: none;
+    gap: 9px;
+    padding: 10px 12px 12px;
+  }
+  .tier-pool > .row:first-child { min-height: 26px; }
+  .tier-pool .tier-action { font-size: 13px; }
+  .tier-tools :is(.search, .dropdown) { height: 44px; }
+  .tier-scroll {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 3px;
+  }
+  .tier-games { display: flex; flex: none; }
+  .tier-games .tier-game { width: clamp(60px, 18cqw, 76px); scroll-snap-align: start; }
+  .tier-games button.tier-game:has(.placeholder) { width: fit-content; min-width: 120px; max-width: min(220px, 70cqw); min-height: 90px; }
+  .tier-scroll .btn { flex: none; width: auto; margin: 0; }
+  .tier-scroll p { flex: 1; padding-block: 12px; }
 }
-@container tiers (max-width: 520px) {
-  .tier-top > :first-child { width: 100%; }
-  .tier-top { row-gap: 6px; justify-content: space-between; }
-  .tier-pool { padding: 10px 12px 12px; }
+@container tiers (max-width: 340px) {
+  .tier-top { column-gap: 5px; }
+  .tier-top .tier-action { justify-content: center; }
+  .tier-top .tier-action span { display: none; }
+  .tier-pool .push { font-size: 12px; text-align: right; }
+}
+@media (max-width: 520px) {
   .tier-choose .row .btn { padding-inline: 6px; }
-}
-
-@container tiers (max-width: 380px) {
-  .tier-top [role=status] { width: 100%; }
+  .tier-choose .link { min-height: 44px; }
 }
 
 .tier-public {
@@ -200,20 +244,28 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   border-bottom: 1px solid var(--line);
   margin-bottom: 28px;
 }
-.tier-public .brand { width: fit-content; text-decoration: none; }
+.tier-public .brand { width: fit-content; color: var(--ink); text-decoration: none; }
+.tier-public .brand img { width: 34px; }
 .tier-public .tiers > p { overflow-wrap: anywhere; margin: 4px 0 20px; }
 .tier-public .tier-label { display: grid; place-items: center; text-align: center; }
-.tier-public .tier-slots { gap: 12px 8px; padding: 10px; }
-.tier-public figure { width: 68px; margin: 0; }
+.tier-public .tier-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(76px, 100%), 1fr));
+  gap: 14px 10px;
+  align-items: start;
+  padding: 10px;
+}
+.tier-public figure { min-width: 0; margin: 0; }
 .tier-public .tier-game { cursor: default; height: auto; width: 100%; }
+.tier-public .placeholder { font-size: 0; gap: 0; }
+.tier-public .placeholder svg { display: block; }
 .tier-public figcaption {
   margin-top: 5px;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
+.tier-public figcaption span { display: block; color: var(--muted); margin-top: 2px; }
 @container tiers (max-width: 715px) {
   .tier-public .tier-board { --tier-height: 58px; }
-  .tier-public figure { width: 56px; }
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
 import { catalog, catalogId, validCover } from '../catalog.ts'
-import { platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
+import { applyGameChanges, platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
 import { sameGame } from '../wishlist.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
@@ -34,7 +34,9 @@ const gameInput = z.strictObject({
   review: reviewInput.nullish(),
   favorite: z.boolean(),
 })
-const gamePatch = gameInput.partial()
+const gamePatch = gameInput.partial().extend({
+  addMinutes: z.int().min(1).max(100_000_000).optional(),
+}).refine(data => data.addMinutes === undefined || data.minutes === undefined)
 const selection = z.strictObject({
   ids: z.array(z.string().min(1).max(128)).min(1).max(20_000),
 })
@@ -63,6 +65,21 @@ function titleKey(title: string) {
   return title.replace(/[®™]/g, '').trim().toLowerCase()
 }
 
+function updatedAchievements(item: ImportedGame, previous?: Game) {
+  const earned = item.earned ?? previous?.earned
+  const total = item.total ?? previous?.total
+  if (total !== undefined && (earned ?? 0) > total) return
+  if (previous?.earned === undefined && previous?.total === undefined) return { earned, total }
+
+  if (item.lastPlayed && previous.lastPlayed) {
+    if (item.lastPlayed < previous.lastPlayed) return
+    if (item.lastPlayed > previous.lastPlayed && item.earned !== undefined && item.total) return { earned, total }
+  }
+  // Trophy-only exports have no play date. Only a newer, complete snapshot can lower a count.
+  if ((earned ?? 0) < (previous.earned ?? 0) || (total ?? 0) < (previous.total ?? 0)) return
+  return { earned, total }
+}
+
 function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previous?: Game): Game {
   const entry = platform === 'Steam'
     ? catalog.find(game => String(game.appId) === item.externalId)
@@ -86,9 +103,8 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
     genre: previous?.genre || entry?.genre || '',
     cover: previous?.cover || entry?.cover || item.cover,
     minutes: Math.max(item.minutes, previous?.minutes ?? 0),
-    earned: item.earned ?? previous?.earned,
-    total: item.total ?? previous?.total,
-    lastPlayed: item.lastPlayed ?? previous?.lastPlayed,
+    ...updatedAchievements(item, previous),
+    lastPlayed: Math.max(item.lastPlayed ?? 0, previous?.lastPlayed ?? 0) || undefined,
   })
 }
 
@@ -121,7 +137,7 @@ export function registerLibrary(app: Express, db: Database) {
     );
   `)
   const select = db.prepare('SELECT game FROM games WHERE user_id = ? ORDER BY rowid DESC')
-  const hiddenGames = db.prepare("SELECT game FROM games WHERE user_id = ? AND json_extract(game, '$.hidden') = 1")
+  const platformGames = db.prepare("SELECT game FROM games WHERE user_id = ? AND json_extract(game, '$.platform') = ?")
   const find = db.prepare('SELECT game FROM games WHERE user_id = ? AND id = ?')
   const remove = db.prepare('DELETE FROM games WHERE user_id = ? AND id = ?')
   const exclude = db.prepare('INSERT OR IGNORE INTO removed_games (user_id, platform, external_id) VALUES (?, ?, ?)')
@@ -138,6 +154,15 @@ export function registerLibrary(app: Express, db: Database) {
 
   function list(userId: string): Game[] {
     return select.all(userId).map(readGame)
+  }
+
+  function duplicateMessage(userId: string, game: Game) {
+    for (const row of platformGames.iterate(userId, game.platform)) {
+      const existing = readGame(row)
+      if (existing.id === game.id || !sameGame(existing, game)) continue
+      return existing.hidden ? 'Restore this game from Hidden games first.'
+        : 'This game is already in your library on ' + game.platform + '.'
+    }
   }
 
   function save(userId: string, game: Game) {
@@ -177,13 +202,7 @@ export function registerLibrary(app: Express, db: Database) {
       res.status(400).json({ error: 'Check the game details and try again.' })
       return
     }
-    for (const row of hiddenGames.iterate(res.locals.user.id)) {
-      const hidden = readGame(row)
-      if (hidden.platform === data.platform && sameGame(hidden, data)) {
-        res.status(409).json({ error: 'Restore this game from Hidden first.' })
-        return
-      }
-    }
+    const userId = res.locals.user.id
     const game = resolveStatus({
       ...data,
       review: updateReview(data.review),
@@ -191,7 +210,15 @@ export function registerLibrary(app: Express, db: Database) {
       id: randomUUID(),
       createdAt: Date.now(),
     })
-    db.transaction(() => save(res.locals.user.id, game))
+    const duplicate = db.transaction(() => {
+      const error = duplicateMessage(userId, game)
+      if (error) return error
+      save(userId, game)
+    })
+    if (duplicate) {
+      res.status(409).json({ error: duplicate })
+      return
+    }
     res.status(201).json({ game })
   })
 
@@ -233,7 +260,7 @@ export function registerLibrary(app: Express, db: Database) {
     }
     const previous = readGame(row)
     const { data } = gamePatch.safeParse(req.body)
-    if (!data || !Object.keys(data).length) {
+    if (!data || !Object.keys(data).length || (data.addMinutes && previous.minutes + data.addMinutes > 100_000_000)) {
       res.status(400).json({ error: 'Check the game details and try again.' })
       return
     }
@@ -247,18 +274,25 @@ export function registerLibrary(app: Express, db: Database) {
       delete previous.psnPlatform
       delete previous.detached
     }
-    const game = resolveStatus({
-      ...previous,
+    const game = applyGameChanges(previous, {
       ...data,
       review: updateReview(data.review, previous.review),
       statusMode: data.statusMode ?? (data.status ? 'manual' : previous.statusMode),
     })
-    db.transaction(() => {
+    const duplicate = db.transaction(() => {
+      if (game.platform !== previous.platform || game.title !== previous.title) {
+        const error = duplicateMessage(userId, game)
+        if (error) return error
+      }
       save(userId, game)
       if (game.status === 'Continuous' && previous.status !== 'Continuous') {
         removeFromPlan(db, userId, new Set([game.id]))
       }
     })
+    if (duplicate) {
+      res.status(409).json({ error: duplicate })
+      return
+    }
     res.json({ game })
   })
 

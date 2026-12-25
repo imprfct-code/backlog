@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookmarkPlus, CalendarDays, Check, LibraryBig, Plus, Search, X } from 'lucide-react'
+import { ArrowRight, BookmarkPlus, CalendarDays, LibraryBig, Plus, Search, X } from 'lucide-react'
 import { catalog } from '../catalog'
-import type { Game } from '../shared'
+import type { Game, Platform } from '../shared'
 import { upcoming } from '../upcoming'
-import { lookup, sameGame, wishKeys, type Wish } from '../wishlist'
+import { lookup, sameGame, type Wish } from '../wishlist'
 import { api } from './api'
-import { Cover } from './ui'
+import { PlatformSelect } from './Dropdown'
+import { matchesTitle } from './games'
+import { Cover, Modal } from './ui'
 import './wishlist.css'
 
 type Props = {
@@ -13,7 +15,8 @@ type Props = {
   hidden: number[]
   wishlist: Wish[]
   change: (wish: Wish, add: boolean) => Promise<void>
-  acquire: (wish: Wish) => Promise<void>
+  acquire: (wish: Wish, platform: Platform) => Promise<void>
+  edit: (game: Game) => void
 }
 
 const released: Wish[] = catalog.map(({appId, title, cover, genre}) => ({appId, title, cover, genre}))
@@ -27,6 +30,7 @@ function releaseDate(release?: string) {
 
 function useSteamSearch(term: string) {
   const [result, setResult] = useState<{term: string, games: Wish[], failed?: boolean}>()
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!term) return
     let active = true
@@ -42,40 +46,50 @@ function useSteamSearch(term: string) {
       active = false
       clearTimeout(timer)
     }
-  }, [term])
-  return result?.term === term ? result : undefined
+  }, [term, attempt])
+  function retry() {
+    setResult(undefined)
+    setAttempt(value => value + 1)
+  }
+  return {steam: result?.term === term ? result : undefined, retry}
 }
 
-function matchingGames(query: string, wishlist: Wish[], steam: Wish[]) {
-  const {titleKey} = wishKeys({title: query, cover: ''})
-  const results = wishlist.filter(game => wishKeys(game).titleKey.includes(titleKey))
-  const local = [...upcoming, ...released].filter(game => wishKeys(game).titleKey.includes(titleKey))
+function matchingGames(query: string, wishlist: Wish[], steam: Wish[], games: Game[]) {
+  const results = wishlist.filter(game => matchesTitle(game.title, query))
+  const local = [...upcoming, ...released].filter(game => matchesTitle(game.title, query))
   for (const game of [...local, ...steam]) {
     const index = results.findIndex(other => sameGame(other, game))
     if (index < 0) results.push(game)
     else if (game.release && !results[index].release) results[index] = {...results[index], release: game.release}
   }
+  let added = 0
+  for (const game of games) {
+    if (game.hidden || !matchesTitle(game.title, query) || results.some(item => sameGame(item, game))) continue
+    results.push({title: game.title, cover: game.cover, genre: game.genre})
+    if (++added === 6) break
+  }
   return results
 }
 
-export default function Wishlist({games, hidden, wishlist, change, acquire}: Props) {
+export default function Wishlist({games, hidden, wishlist, change, acquire, edit}: Props) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [moving, setMoving] = useState<{wish: Wish, platform?: Platform}>()
   const input = useRef<HTMLInputElement>(null)
   const title = text.trim()
   const term = title.toLowerCase()
-  const steam = useSteamSearch(term)
+  const {steam, retry} = useSteamSearch(term)
   const manual = {title, cover: ''}
-  const owned = useMemo(() => lookup(games), [games])
-  const results = term ? matchingGames(term, wishlist, steam?.games ?? []).filter(item => !owned(item)?.hidden) : []
+  const owned = useMemo(() => lookup([...games.filter(game => !game.hidden), ...games.filter(game => game.hidden)]), [games])
+  const results = term ? matchingGames(term, wishlist, steam?.games ?? [], games).filter(item => !owned(item)?.hidden) : []
   const saved = useMemo(() => lookup(wishlist), [wishlist])
   const suggest = (wish: Wish) => !owned(wish) && !saved(wish) && !hidden.includes(wish.appId ?? 0)
   const coming = term ? [] : upcoming.filter(item => (!item.release || releaseDate(item.release)) && suggest(item))
   const available = term ? [] : released.filter(suggest).slice(0, 6)
   const exact = results.some(item => sameGame(item, manual))
   const match = term && !exact ? owned(manual) : undefined
-  const known = match?.hidden ? undefined : match
+  if (match && !match.hidden && !results.some(item => sameGame(item, match))) results.unshift(match)
 
   function clear() {
     setText('')
@@ -83,6 +97,7 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
   }
 
   async function run(action: () => Promise<void>) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -94,6 +109,21 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
     }
   }
 
+  function cancelMove() {
+    if (busy) return
+    setMoving(undefined)
+    setError('')
+  }
+
+  function moveToLibrary() {
+    if (!moving?.platform) return
+    const {wish, platform} = moving
+    void run(async () => {
+      await acquire(wish, platform)
+      setMoving(undefined)
+    })
+  }
+
   function shelf(items: Wish[]) {
     return <div className="wish-grid">
       {items.map(item => {
@@ -103,14 +133,15 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
         return <article className="wish" key={item.appId ?? item.title}>
           <span className="poster" aria-hidden="true"><Cover game={item}/></span>
           <div>
-            <h3>{item.title}</h3>
+            <h3 dir="auto">{item.title}</h3>
             {release ? <p className="wish-date muted">
-              <CalendarDays size={14}/>{release}
+              <CalendarDays size={14}/><span>{release}</span>
             </p> : item.genre && <p className="muted">{item.genre}</p>}
             <div className="wish-actions">
-              {inLibrary ? <span className="wish-owned"><Check size={16}/>In library</span>
-                : wish ? <button disabled={busy} aria-label={'Move ' + item.title + ' to library'}
-                  onClick={() => run(() => acquire(wish))}><LibraryBig size={16}/>Move to library</button>
+              {inLibrary ? <button className="wish-owned" aria-haspopup="dialog" aria-label={'Open ' + inLibrary.title + ' in library'}
+                onClick={() => edit(inLibrary)}><ArrowRight size={16}/>Open in library</button>
+                : wish ? <button disabled={busy} aria-label={'Move ' + item.title + ' to library'} aria-haspopup="dialog"
+                  onClick={() => {setError(''); setMoving({wish})}}><LibraryBig size={16}/>Move to library</button>
                 : <button disabled={busy} aria-label={'Add ' + item.title + ' to wishlist'}
                   onClick={() => run(() => change(item, true))}><BookmarkPlus size={16}/>Add to wishlist</button>}
               {wish && <button className="icon-btn" disabled={busy} title="Remove from wishlist"
@@ -131,22 +162,27 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
         <div className="search">
           <Search size={17}/>
           <input aria-label="Search games" placeholder="Find a game to wishlist" value={text} ref={input}
-            maxLength={100} onChange={event => setText(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Escape') clear() }}/>
+            maxLength={100} enterKeyHint="search" onChange={event => setText(event.target.value)}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Escape') clear()
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}/>
           {text && <button aria-label="Clear search" onClick={clear}><X size={16}/></button>}
         </div>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && !moving && <p className="error" role="alert">{error}</p>}
       {term ? <section>
         <h2>Search results</h2>
         {results.length > 0 && shelf(results)}
         {!steam && <p className="muted" role="status">Searching Steam…</p>}
-        {steam?.failed && <p className="muted" role="status">Steam search is unavailable right now.</p>}
-        {steam && !steam.failed && !results.length && !known && <p className="muted" role="status">No matching games found.</p>}
-        {known && <p className="wish-owned"><Check size={16}/>{known.title} is in your library</p>}
+        {steam?.failed && <p className="muted" role="status">
+          Steam search is unavailable. <button className="link" onClick={retry}>Try again</button>
+        </p>}
+        {steam && !steam.failed && !results.length && <p className="muted" role="status">No matching games found.</p>}
         {!exact && suggest(manual) &&
           <button className="wish-manual link row" disabled={busy} onClick={() => run(() => change(manual, true))}>
-            <Plus size={16}/>Add “{title}” manually
+            <Plus size={16}/><span>Add “<bdi>{title}</bdi>” manually</span>
           </button>}
       </section> : <>
         {wishlist.length > 0 ? shelf(wishlist) : <p className="muted">
@@ -155,6 +191,30 @@ export default function Wishlist({games, hidden, wishlist, change, acquire}: Pro
         {coming.length > 0 && <section><h2>Upcoming games</h2>{shelf(coming)}</section>}
         {available.length > 0 && <section><h2>Out now</h2>{shelf(available)}</section>}
       </>}
+      {moving && <Modal close={cancelMove}>
+        <div className="stack wish-move" aria-busy={busy}>
+          <div className="row">
+            <span className="small-cover" aria-hidden="true"><Cover game={moving.wish}/></span>
+            <div>
+              <h2 id="dialog-title">Move to library</h2>
+              <p dir="auto">{moving.wish.title}</p>
+            </div>
+          </div>
+          <div className="field">Platform
+            <PlatformSelect label="Platform" disabled={busy} value={moving.platform ?? ''}
+              onChange={platform => {setError(''); setMoving({...moving, platform: platform as Platform})}}>
+              {moving.platform ? undefined : <span>Choose a platform</span>}
+            </PlatformSelect>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="row">
+            <button className="btn" disabled={busy} onClick={cancelMove}>Cancel</button>
+            <button className="btn primary push" disabled={busy || !moving.platform} onClick={moveToLibrary}>
+              {busy ? 'Moving…' : 'Move to library'}
+            </button>
+          </div>
+        </div>
+      </Modal>}
     </div>
   )
 }

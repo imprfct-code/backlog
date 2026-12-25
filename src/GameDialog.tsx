@@ -1,43 +1,72 @@
-import { useMemo, useState, type ReactNode, type SubmitEvent } from 'react'
+import { useEffect, useMemo, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import {
-  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, EyeOff, Globe, Infinity as InfinityIcon, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy,
+  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, EyeOff, Globe, Infinity as InfinityIcon, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy, X,
 } from 'lucide-react'
 import { catalog } from '../catalog'
-import type { Game, GameInput, GameTimes } from '../shared'
+import { platforms, type Game, type GameChanges, type GameInput, type GameTimes } from '../shared'
 import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
 import { api } from './api'
-import { duration, newGame } from './games'
+import { duration, gameEstimate, matchesTitle, newGame } from './games'
 import { PlatformSelect, StatusSelect } from './Dropdown'
-import { Cover, FavoriteHeart, tiltCover } from './ui'
+import { Cover, FavoriteHeart, Modal, PlatformIcon, tiltCover } from './ui'
 import './game-dialog.css'
 import './review.css'
 
 type Result = Wish & {appId: number}
 const localGames: Result[] = [...catalog, ...upcoming]
 
-type HiddenProps = {
+type SearchProps = {
+  games: Game[]
+  edit: (game: Game) => void
+  hidden: number[]
   hiddenGames: Game[]
   showHidden: () => void
   restore: (game: Game) => Promise<void>
 }
 
-function GameSearch({select, hidden, hiddenGames, showHidden, restore, bookmark}: HiddenProps & {
+function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, edit, bookmark}: SearchProps & {
   select: (input: GameInput & Wish) => void
-  hidden: number[]
   bookmark: (wish: Wish) => ReactNode
 }) {
   const [text, setText] = useState('')
   const [results, setResults] = useState<Result[]>([])
+  const [shown, setShown] = useState(50)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const term = text.trim().toLowerCase()
-  const matches = localGames.filter(game => term ? game.title.toLowerCase().includes(term) : !hidden.includes(game.appId))
+  const matches = localGames.filter(game => term ? matchesTitle(game.title, term) : !hidden.includes(game.appId))
   const candidates = [...matches, ...results.filter(result => !matches.some(match => match.appId === result.appId))]
   const matching = lookup(candidates)
-  const restorable = term ? hiddenGames.filter(game => game.title.toLowerCase().includes(term) || matching(game)) : []
-  const isHidden = lookup(restorable)
-  const games = candidates.filter(entry => !isHidden(entry))
+  const library = games.filter(game => (term && matchesTitle(game.title, term)) || matching(game))
+  const owned = lookup(library)
+  const available = candidates.filter(entry => !owned(entry))
+  const entries = term && !results.length
+    ? [...library, ...available]
+    : [...available, ...library.filter(game => term || !game.hidden)]
+
+  function changeQuery(value: string) {
+    setText(value)
+    setResults([])
+    setShown(50)
+    setMessage('')
+  }
+
+  function addCopy(game: Game) {
+    const used = new Set(games.filter(item => sameGame(item, game)).map(item => item.platform))
+    const platform = platforms.find(option => !used.has(option))
+    if (!platform) return setMessage('You already have this game on every platform.')
+    const {title, cover, hours, genre} = game
+    select(newGame({title, cover, hours: hours ?? undefined, genre}, platform))
+  }
+
+  async function open(game: Game) {
+    if (!game.hidden) return edit(game)
+    setBusy(true)
+    try { await restore(game) }
+    catch (error) { setMessage((error as Error).message) }
+    finally { setBusy(false) }
+  }
 
   async function search(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -58,61 +87,72 @@ function GameSearch({select, hidden, hiddenGames, showHidden, restore, bookmark}
   return (
     <div className="stack game-search">
       <h2 id="dialog-title">Add a game</h2>
-      <form className="row" onSubmit={search}>
-        <input aria-label="Game title" placeholder="Search by title" maxLength={100} autoFocus
-          readOnly={busy} value={text} onChange={event => {
-            setText(event.target.value)
-            setResults([])
-            setMessage('')
-          }}/>
-        <button className="btn" disabled={busy || !term}><Search size={15}/>{busy ? 'Searching…' : 'Search Steam'}</button>
+      <form className="game-lookup" role="search" onSubmit={search}>
+        <div className="search">
+          <Search size={16}/>
+          <input aria-label="Game title" placeholder="Game title" maxLength={100} autoFocus
+            enterKeyHint="search" readOnly={busy} value={text} onChange={event => changeQuery(event.target.value)}/>
+          {text && <button type="button" aria-label="Clear search" disabled={busy} onClick={event => {
+            changeQuery('')
+            event.currentTarget.form?.querySelector('input')?.focus()
+          }}><X size={16}/></button>}
+        </div>
+        <button className="btn" disabled={busy || !term}>
+          <PlatformIcon platform="Steam"/>{busy ? 'Searching…' : 'Search Steam'}
+        </button>
       </form>
       <div className="results" key={term}>
         {message && <p className="muted" role="status">{message}</p>}
-        {restorable.map(game => <button key={game.id} disabled={busy} onClick={async () => {
-          setBusy(true)
-          try { await restore(game) }
-          catch (error) { setMessage((error as Error).message) }
-          finally { setBusy(false) }
-        }}>
-          <span className="mini"><Cover game={game}/></span>
-          <span className="restore-title">{game.title}<br/><span className="muted">{game.platform}</span></span>
-          <span className="link push">Restore</span>
-        </button>)}
-        {!message && !restorable.length && !games.length && <p className="muted">Search Steam or add a game manually.</p>}
-        {games.map(entry => (
-          <div className="search-game" key={entry.appId}>
-            <button onClick={() => select({...newGame(entry), appId: entry.appId, release: entry.release})}>
+        {!message && !entries.length && <p className="muted">Search Steam or add a game manually.</p>}
+        {entries.slice(0, shown).map(entry => 'id' in entry ? (
+          <div className="search-game" key={entry.id}>
+            <button disabled={busy} onClick={() => open(entry)}
+              aria-label={(entry.hidden ? 'Restore ' : 'Open ') + entry.title + ' on ' + entry.platform}>
               <span className="mini"><Cover game={entry}/></span>
-              {entry.title}<Plus size={15}/>
+              <span>{entry.title}<span className="muted">{entry.platform} · {entry.hidden ? 'Hidden' : 'In library'}</span></span>
+              <span className="link push">{entry.hidden ? 'Restore' : 'Open'}</span>
+            </button>
+            <button className="icon-btn" disabled={busy} title="Add on another platform"
+              aria-label={'Add ' + entry.title + ' on another platform'} onClick={() => addCopy(entry)}><Plus size={18}/></button>
+          </div>
+        ) : (
+          <div className="search-game" key={entry.appId}>
+            <button aria-label={'Add ' + entry.title} disabled={busy}
+              onClick={() => select({...newGame(entry), appId: entry.appId, release: entry.release})}>
+              <span className="mini"><Cover game={entry}/></span>
+              <span>{entry.title}{entry.genre && <span className="muted">{entry.genre}</span>}</span>
+              <Plus size={17}/>
             </button>
             {bookmark(entry)}
           </div>
         ))}
+        {entries.length > shown && <button className="link" onClick={() => setShown(shown + 50)}>Show more games</button>}
       </div>
       <div className="row search-actions">
         {hiddenGames.length > 0 && <button className="row link" onClick={showHidden}>
           <EyeOff size={16}/>Hidden games ({hiddenGames.length})
         </button>}
-        <button className="btn" onClick={() => select(newGame({ title: text.trim() }))}>Add manually</button>
+        <button className="btn" onClick={() => select(newGame({ title: text.trim() }))}>
+          <PencilLine size={16}/>Add manually
+        </button>
       </div>
     </div>
   )
 }
 
-type Props = HiddenProps & {
+type Props = SearchProps & {
   game?: Game
-  games: Game[]
   wishlist: Wish[]
   changeWish: (wish: Wish, add: boolean) => Promise<void>
-  update: (game: Game, changes: Partial<GameInput>) => Promise<void>
+  update: (game: Game, changes: GameChanges) => Promise<void>
+  confirmDismiss: RefObject<(() => void) | null>
   close: () => void
   guest: boolean
-  hidden: number[]
   initial?: GameInput
   times: Record<string, GameTimes>
-  save: (data: GameInput, game?: Game) => Promise<void>
-  hide: (game: Game, changes?: Partial<GameInput>) => Promise<void>
+  save: (data: GameInput) => Promise<void>
+  saved: () => void
+  hide: (game: Game, changes?: GameChanges) => Promise<void>
 }
 
 function ReviewFields({game, guest}: {game: GameInput, guest: boolean}) {
@@ -173,17 +213,51 @@ function readDetails(data: FormData) {
   }
 }
 
-export default function GameDialog({game, games, guest, hidden, initial, times, save, update, hide, close, wishlist, changeWish, hiddenGames, showHidden, restore}: Props) {
+function changedDetails(game: GameInput, details: ReturnType<typeof readDetails>) {
+  const changes: Partial<GameInput> = {}
+  if (details.title !== game.title) changes.title = details.title
+  if (details.genre !== game.genre) changes.genre = details.genre
+  if (details.notes !== game.notes) changes.notes = details.notes
+  if (details.minutes !== game.minutes) changes.minutes = details.minutes
+  if (details.hours !== game.hours) changes.hours = details.hours
+  return Object.keys(changes).length ? changes : undefined
+}
+
+export default function GameDialog({game, games, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
+  wishlist, changeWish, hiddenGames, showHidden, restore}: Props) {
   const platformLocked = !!game?.externalId && !game.detached
-  const owned = useMemo(() => game ? null : lookup(games), [games, game])
   const savedWish = useMemo(() => game ? null : lookup(wishlist), [wishlist, game])
   const [draft, setDraft] = useState<(GameInput & Wish) | undefined>(game ?? initial)
+  const [original, setOriginal] = useState<GameInput | undefined>(game ?? initial)
   const [mode, setMode] = useState<Mode>('details')
   const [expanded, setExpanded] = useState(false)
-  const [dirty, setDirty] = useState(false)
+  const [edits, setEdits] = useState<Partial<GameInput>>()
+  const [session, setSession] = useState<number>()
+  const [reviewDirty, setReviewDirty] = useState(false)
+  const [discard, setDiscard] = useState<() => void>()
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Partial<GameInput>>()
   const [error, setError] = useState('')
+  const dirty = !!edits || !!session || (!game && !!draft && !!original &&
+    (draft.platform !== original.platform || draft.favorite !== original.favorite ||
+      draft.status !== original.status || draft.statusMode !== original.statusMode))
+  const unsaved = dirty || reviewDirty
+
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    confirmDismiss.current = () => setDiscard(() => close)
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      confirmDismiss.current = null
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [unsaved, confirmDismiss, close])
+
+  function leave(action: () => void, confirm = unsaved) {
+    if (confirm) setDiscard(() => action)
+    else action()
+  }
 
   async function run(action: () => Promise<void>) {
     if (busy) return
@@ -201,7 +275,7 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
 
   function bookmark({title, cover, appId, genre, release}: Wish) {
     const wish = {title: title.trim(), cover, appId, genre, release}
-    if (!wish.title || owned?.(wish)) return null
+    if (!wish.title) return null
     const saved = savedWish?.(wish)
     const label = saved ? 'Remove from wishlist' : 'Add to wishlist'
     return (
@@ -214,12 +288,16 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
   }
 
   if (!draft) return <>
-    <GameSearch select={entry => { setError(''); setDraft(entry) }} hidden={hidden} bookmark={bookmark}
-      hiddenGames={hiddenGames} showHidden={showHidden} restore={restore}/>
+    <GameSearch select={entry => { setError(''); setOriginal(entry); setDraft(entry) }} hidden={hidden} bookmark={bookmark}
+      games={games} edit={edit} hiddenGames={hiddenGames} showHidden={showHidden} restore={restore}/>
     {error && <p className="error" role="alert">{error}</p>}
   </>
 
   const current = {...(game ?? draft), ...pending}
+  const copies = game ? [] : games.filter(item => sameGame(item, draft))
+  const duplicate = copies.find(item => item.platform === current.platform)
+  const changes = session ? {...edits, addMinutes: session} : edits
+
   function quickEdit(changes: Partial<GameInput>) {
     if (busy) return
     if (!game) return setDraft(previous => previous && {...previous, ...changes})
@@ -228,63 +306,88 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
   }
 
   function show(next: Mode) {
+    if (next === 'details') setReviewDirty(false)
     setError('')
     setMode(next)
   }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft || busy) return
-    if (game && mode === 'details' && !dirty) return close()
+    if (!draft || busy || duplicate) return
     const data = new FormData(event.currentTarget)
-    const input: GameInput = {
-      ...readDetails(data),
+    if (game && mode !== 'details') {
+      const text = String(data.get('review') ?? '').trim()
+      if (mode === 'review' && !text) return setError('Write a review before saving.')
+      const review = mode === 'deleteReview' ? null : {
+        text, rating: Number(data.get('rating')), isPublic: !guest && data.has('public'),
+      }
+      return void run(async () => {
+        await update(game, {review})
+        if (dirty) show('details')
+        else saved()
+      })
+    }
+    const details = readDetails(data)
+    if (!details.title) return setError('Enter a game title.')
+    if (game) {
+      if (!changes) return close()
+      return void run(async () => {
+        await update(game, changes)
+        saved()
+      })
+    }
+    void run(() => save({
+      ...details,
       platform: current.platform,
-      cover: draft.cover,
+      cover: current.cover,
       status: current.status,
       statusMode: current.statusMode,
       favorite: current.favorite,
-    }
-    if (!input.title) return setError('Enter a game title.')
-    if (mode === 'review') {
-      const text = String(data.get('review') ?? '').trim()
-      if (!text) return setError('Write a review before saving.')
-      input.review = {text, rating: Number(data.get('rating')), isPublic: !guest && data.has('public')}
-    }
-    if (mode === 'deleteReview') input.review = null
-    if (game && mode !== 'details' && dirty) {
-      void run(async () => {
-        await update(game, {review: input.review})
-        show('details')
-      })
-      return
-    }
-    void run(() => save(input, game))
+    }))
   }
 
   const reviewLabel = game?.review ? 'Edit review' : 'Write review'
-  const source = times[game?.title ?? initial?.title ?? draft.title]
+  const estimate = gameEstimate(draft, times[draft.title])
   const activity = <>
     <fieldset className="editor-playtime">
-      <legend>Time played</legend>
-      <div>
-        <label><input aria-label="Hours played" name="hours" type="number" min={0} max={1666666}
+      <legend>{session === undefined ? 'Time played' : 'Add time'}</legend>
+      {game && edits?.minutes === undefined && <button type="button" className="link" disabled={busy}
+        onClick={() => setSession(session === undefined ? 30 : undefined)}>
+        {session === undefined ? '+ Log time' : 'Cancel'}
+      </button>}
+      <div hidden={session !== undefined}>
+        <label><input aria-label="Hours played" name="hours" type="number" inputMode="numeric" min={0} max={1666666}
           defaultValue={Math.floor(draft.minutes / 60)}/>h</label>
-        <label><input aria-label="Minutes played" name="minutes" type="number" min={0} max={59}
+        <label><input aria-label="Minutes played" name="minutes" type="number" inputMode="numeric" min={0} max={59}
           defaultValue={draft.minutes % 60}/>m</label>
       </div>
+      {game && session !== undefined && <>
+        <div><label><input type="number" inputMode="numeric" aria-label="Minutes to add" min={1} required
+          max={100_000_000 - game.minutes} value={session || ''} placeholder="0"
+          onChange={event => setSession(Number(event.target.value))}/>min</label></div>
+        <section className="session-length">
+          {[15, 30, 60, 120].map(minutes => <button type="button" key={minutes} aria-pressed={session === minutes}
+            onClick={() => setSession(minutes)}>{duration(minutes)}</button>)}
+          <span aria-live="polite">Total {duration(game.minutes + session)}</span>
+        </section>
+      </>}
     </fieldset>
     <label className="field">Private notes
       <textarea name="notes" placeholder="Where did you leave off?" defaultValue={draft.notes} maxLength={10000} rows={2}/>
     </label>
   </>
 
-  return (
+  return <>
     <form className="stack game-editor" onSubmit={submit} aria-busy={busy} onChange={event => {
-      if (!game || mode !== 'details') return
-      const details = readDetails(new FormData(event.currentTarget))
-      setDirty(details.title !== game.title || details.genre !== game.genre || details.notes !== game.notes ||
-        details.hours !== game.hours || details.minutes !== game.minutes)
+      const data = new FormData(event.currentTarget)
+      if (mode === 'details' && original) setEdits(changedDetails(original, readDetails(data)))
+      if (mode === 'review') setReviewDirty(data.get('review') !== (game?.review?.text ?? '') ||
+        Number(data.get('rating')) !== (game?.review?.rating ?? 0) || data.has('public') !== !!game?.review?.isPublic)
+    }} onKeyDown={event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && mode !== 'deleteReview') {
+        event.preventDefault()
+        event.currentTarget.requestSubmit()
+      }
     }}>
       {mode !== 'details' && <h2 id="dialog-title">{mode === 'review' ? reviewLabel : 'Delete review?'}</h2>}
       <div className="stack" hidden={mode !== 'details'}>
@@ -311,13 +414,13 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
             {draft.genre && <p className="muted">{draft.genre}</p>}
             {current.status === 'Continuous' ? (
               <p className="editor-estimate"><InfinityIcon size={17}/>No finish date or play plan</p>
-            ) : source?.main ? (
-              <a className="editor-estimate" href={'https://howlongtobeat.com/game/' + source.id} target="_blank"
+            ) : estimate?.sourceId ? (
+              <a className="editor-estimate" href={'https://howlongtobeat.com/game/' + estimate.sourceId} target="_blank"
                 rel="noreferrer" title="View on HowLongToBeat">
-                <Clock3 size={15}/>{duration(source.main)} main story <ExternalLink size={14}/>
+                <Clock3 size={15}/>{duration(estimate.minutes)} main story <ExternalLink size={14}/>
               </a>
-            ) : draft.hours != null && (
-              <p className="editor-estimate"><Clock3 size={15}/>{duration(Math.round(draft.hours * 60))} main story</p>
+            ) : estimate && (
+              <p className="editor-estimate"><Clock3 size={15}/>{duration(estimate.minutes)} main story</p>
             )}
             {game?.total != null && <p className="editor-trophies">
               <Trophy size={15}/>{game.earned ?? 0} of {game.total} {current.platform === 'PSN' ? 'trophies' : 'achievements'}
@@ -336,6 +439,13 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
               onChange={platform => quickEdit({platform: platform as Game['platform']})}/>
           </div>
         </div>
+        {duplicate && <p className="muted" role="status">
+          {duplicate.hidden ? 'This game is hidden on ' : 'You already have this game on '}{duplicate.platform}.{' '}
+          <button type="button" className="link" disabled={busy}
+            onClick={() => leave(() => duplicate.hidden ? run(() => restore(duplicate)) : edit(duplicate))}>
+            {duplicate.hidden ? 'Restore game' : 'Open game'}
+          </button> or choose another platform.
+        </p>}
         {game && activity}
         <div>
           <div className="editor-secondary">
@@ -387,25 +497,25 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
               onClick={event => {
                 const form = event.currentTarget.form
                 if (!form?.reportValidity()) return
-                const changes = dirty ? readDetails(new FormData(form)) : undefined
-                if (changes && !changes.title) return setError('Enter a game title.')
+                if (changes?.title === '') return setError('Enter a game title.')
                 void run(() => hide(game, changes))
               }}><EyeOff size={16}/><span>Hide</span></button>
           ) : (
-            <button type="button" className="row" disabled={busy} onClick={() => {
+            <button type="button" className="row" disabled={busy} onClick={() => leave(() => {
               setError('')
               setExpanded(false)
+              setEdits(undefined)
               setDraft(undefined)
-            }}><ArrowLeft size={16}/>Back</button>
+            })}><ArrowLeft size={16}/>Back</button>
           )}
           <div className="row push editor-toggles">
-            {!game && bookmark(localGames.find(entry => sameGame(entry, draft)) ?? draft)}
+            {!game && !copies.length && bookmark(localGames.find(entry => sameGame(entry, draft)) ?? draft)}
             <button type="button" aria-label="Favorite" title="Favorite" className="icon-btn"
               aria-pressed={current.favorite} disabled={busy} onClick={() => quickEdit({favorite: !current.favorite})}>
               <FavoriteHeart active={current.favorite} size={19}/>
             </button>
           </div>
-          <button disabled={busy} type="submit" className="btn primary">
+          <button disabled={busy || !!duplicate} type="submit" className="btn primary">
             {!game && <Plus size={16}/>}{!game ? 'Add game' : dirty ? 'Save changes' : 'Done'}
           </button>
         </div>
@@ -414,12 +524,22 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
           {mode === 'review' && game?.review && <button type="button" className="btn square" aria-label="Delete review"
             title="Delete review" disabled={busy} onClick={() => show('deleteReview')}><Trash2 size={16}/></button>}
           <button type="button" className="btn" disabled={busy} autoFocus={mode === 'deleteReview'}
-            onClick={() => show(mode === 'review' ? 'details' : 'review')}>Cancel</button>
+            onClick={() => mode === 'review' ? leave(() => show('details'), reviewDirty) : show('review')}>Cancel</button>
           {mode === 'review'
             ? <button type="submit" className="btn primary push" disabled={busy}>Save review</button>
             : <button type="submit" className="btn danger push" disabled={busy}>Delete review</button>}
         </div>
       )}
     </form>
-  )
+    {discard && <Modal labelledBy="discard-title" close={() => setDiscard(undefined)}>
+      <div className="stack">
+        <h2 id="discard-title">Discard changes?</h2>
+        <p className="muted">You have unsaved edits to this game.</p>
+        <div className="pair">
+          <button className="btn" autoFocus onClick={() => setDiscard(undefined)}>Keep editing</button>
+          <button className="btn danger" onClick={() => { setDiscard(undefined); discard() }}>Discard</button>
+        </div>
+      </div>
+    </Modal>}
+  </>
 }

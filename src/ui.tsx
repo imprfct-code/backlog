@@ -41,19 +41,13 @@ export function Modal({children, close, labelledBy = 'dialog-title'}: {children:
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
-    const body = element.querySelector<HTMLElement>('.dialog-body')!
-    const observer = new ResizeObserver(() => {
-      element.style.height = body.offsetHeight + element.clientTop * 2 + 'px'
-    })
-    observer.observe(body)
-    return () => {
-      observer.disconnect()
-      element.close()
-    }
+    if (document.activeElement === element.querySelector('.close')) element.focus({preventScroll: true})
+    return () => element.close()
   }, [])
   return (
     <dialog ref={dialog} aria-labelledby={labelledBy}
-      onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === dialog.current) close() }}>
+      onCancel={event => { event.stopPropagation(); event.preventDefault(); close() }}
+      onClick={event => { if (event.target === dialog.current) close() }}>
       <div className="dialog-body">
         <button type="button" className="icon-btn close" onClick={close} aria-label="Close"><X size={19} /></button>
         <DialogContainer value={dialog}>{children}</DialogContainer>

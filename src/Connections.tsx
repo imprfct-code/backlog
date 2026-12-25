@@ -60,21 +60,21 @@ export function Connection({source, profile, games, busy, setBusy, onDisconnect}
       }
     }}>
       <div className="row">
-        <PlatformIcon platform={source}/>
-        <strong>{source === 'PSN' ? 'PlayStation' : source}</strong>
+        <strong className="row"><PlatformIcon platform={source}/>{source === 'PSN' ? 'PlayStation' : source}</strong>
         <button ref={trigger} type="button" className="link push row" disabled={busy} aria-expanded={pending}
           aria-label={pending ? 'Cancel' : 'Disconnect ' + source} onClick={toggle}>
-          {pending ? 'Cancel' : <><Unlink size={14}/>Disconnect {source}</>}
+          {pending ? 'Cancel' : <><Unlink size={14}/>Disconnect</>}
         </button>
       </div>
       <p className="muted">{profile || imports + ' without a saved profile'}</p>
       {pending && <div className="disconnect" role="group" aria-label={'Disconnect ' + source}>
         {count ? <>
           <p>Disconnect {source} and keep {imports}{hidden > 0 && ', including ' + hidden + ' hidden'}?</p>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => disconnect()}>Keep games</button>
-          <p id={warning}>Deleting {count === 1 ? 'this game' : 'these games'} permanently erases
-            {count === 1 ? ' its' : ' their'} progress, notes and reviews from Backlog and prevents future {source} imports
-            from adding {count === 1 ? 'it' : 'them'} back</p>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => disconnect()}>
+            {count === 1 ? 'Keep game' : 'Keep games'}
+          </button>
+          <p id={warning}>Deleting {count === 1 ? 'this game' : 'these games'} permanently removes progress, notes and reviews
+            from Backlog. Future {source} imports will skip {count === 1 ? 'it' : 'them'}.</p>
           <button type="button" className="btn danger" disabled={busy} aria-describedby={warning}
             onClick={() => disconnect(true)}>Delete {count} {count === 1 ? 'game' : 'games'}</button>
         </> : <>
