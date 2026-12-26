@@ -56,7 +56,8 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
   const [email, setEmail] = useState(user?.email ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [profiles, setProfiles] = useState<ImportSettings['profiles']>()
+  const [settings, setSettings] = useState<ImportSettings>()
+  const profiles = settings?.profiles
   const [message, setMessage] = useState('')
   const profile = mode === 'profile'
   const deleting = mode === 'delete'
@@ -66,7 +67,7 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
   useEffect(() => {
     if (!user) return
     api<ImportSettings>('/api/import')
-      .then(data => setProfiles(data.profiles))
+      .then(setSettings)
       .catch(err => setError(err.message))
   }, [user?.id])
 
@@ -112,13 +113,13 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
         <AvatarPicker user={user} games={games.filter(game => !game.hidden)} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
         <div className="row">
           <strong>Connections</strong>
-          <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or sync</button>
+          <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or import</button>
         </div>
         {message && <p role="status" className="muted">{message}</p>}
-        {profiles && sources.map(source => (
-          <Connection key={source} source={source} profile={profiles[source]} games={games}
+        {settings && sources.map(source => (
+          <Connection key={source} source={source} profile={settings.profiles[source]} sync={settings.sync[source]} games={games}
             busy={busy} setBusy={setBusy} onDisconnect={(_, removed) => {
-              setProfiles({...profiles, [source]: undefined})
+              setSettings({...settings, profiles: {...profiles, [source]: undefined}})
               setMessage(source + ' disconnected. ' + (removed ? 'Imported games deleted.' : 'Your games are still in your library.'))
               onDisconnect(source, removed)
             }}/>

@@ -20,6 +20,10 @@
 .collection-top h2 { font-size: 28px; letter-spacing: -.05em; white-space: nowrap; }
 .collection-top h2 > span { font-size: 15px; color: var(--muted); font-weight: 500; letter-spacing: 0; vertical-align: middle; }
 .library-search { flex: 1; min-width: 0; gap: inherit; }
+.library-imports { display: flex; align-items: center; gap: inherit; }
+.collection .sync[aria-busy=true] { color: var(--rose); opacity: 1; }
+.sync[aria-busy=true] svg { animation: sync-progress 1.1s linear infinite; }
+@keyframes sync-progress { to { rotate: 360deg; } }
 .collection .search { flex: 1; height: 38px; max-width: 345px; padding: 0 13px; gap: 10px; }
 .collection .search input { font-size: 14px; }
 .collection .search input::-webkit-search-cancel-button { display: none; }
@@ -199,12 +203,16 @@
 @container (max-width: 1120px) {
   .library-tabs .tool span { display: none; }
   .library-tabs .tool { min-width: 40px; height: 40px; }
+  .collection-top:has(.sync) :is(.search kbd, .filters span) { display: none; }
 }
 @container (max-width: 1030px) {
   .filters span { display: none; }
   .collection .tool { padding: 0 7px; }
   .collection-top { gap: 5px; }
   .collection-top h2 { font-size: 25px; }
+}
+@container (min-width: 831px) and (max-width: 965px) {
+  .collection-top:has(.sync) .sort-games span { display: none; }
 }
 @container (max-width: 950px) {
   .scopes small { display: none; }
@@ -243,13 +251,18 @@
   .game-progress { padding-block: 7px; gap: 5px 8px; }
   .game-progress .time { font-size: 12px; }
 }
+@container (max-width: 350px) {
+  .collection-top:has(.sync) h2 > span > span { display: none; }
+}
 @container (max-width: 335px) {
   .collection .dropdown { padding-inline: 8px; gap: 4px; }
   .shelf .game .quick-status { gap: 4px; padding-inline: 7px 5px; }
 }
 @media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
   .library-controls { top: -52px; }
-  .collection-top { grid-template-columns: minmax(0, 1fr) auto; }
+  .collection-top { grid-template-columns: auto minmax(0, 1fr); }
+  .library-imports { container: imports / inline-size; justify-content: flex-end; }
+  .library-imports .tool { min-width: 42px; }
   .collection-top .btn { display: none; }
   .bulk {
     position: fixed;
@@ -262,6 +275,12 @@
   }
   .bulk button { min-height: 44px; }
   .bulk .icon-btn { width: 44px; }
+}
+@container imports (max-width: 190px) {
+  .library-imports .sync + .import span { display: none; }
+}
+@container imports (max-width: 150px) {
+  .library-imports .sync span { display: none; }
 }
 @media (max-width: 600px) {
   :root:has(.bulk) { --mobile-nav-height: calc(104px + env(safe-area-inset-bottom, 0px)); }

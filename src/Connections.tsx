@@ -1,12 +1,11 @@
 import { useId, useRef, useState } from 'react'
 import { Unlink } from 'lucide-react'
-import type { Game } from '../shared'
+import { syncIntervalHours, type Game, type Source, type SyncStatus } from '../shared'
 import { api } from './api'
 import { PlatformIcon } from './ui'
 
-export const sources = ['Steam', 'PSN'] as const
-export type Source = typeof sources[number]
-export type ImportSettings = Record<Source, boolean> & { profiles: Partial<Record<Source, string>> }
+export { sources, type Source } from '../shared'
+export type ImportSettings = Record<Source, boolean> & { profiles: Partial<Record<Source, string>>, sync: SyncStatus }
 export type ConnectionProps = {
   games: Game[]
   onDisconnect: (source: Source, removed: boolean) => void
@@ -15,11 +14,12 @@ export type ConnectionProps = {
 type Props = ConnectionProps & {
   source: Source
   profile?: string
+  sync: SyncStatus[Source]
   busy: boolean
   setBusy: (busy: boolean) => void
 }
 
-export function Connection({source, profile, games, busy, setBusy, onDisconnect}: Props) {
+export function Connection({source, profile, sync, games, busy, setBusy, onDisconnect}: Props) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -67,6 +67,11 @@ export function Connection({source, profile, games, busy, setBusy, onDisconnect}
         </button>
       </div>
       <p className="muted">{profile || imports + ' without a saved profile'}</p>
+      {profile && <p className="muted">
+        Progress syncs every {syncIntervalHours} hours.{' '}
+        {sync?.syncedAt && <>Last synced {new Date(sync.syncedAt).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})}.</>}
+        {sync?.failed && <span className="error"> The latest sync failed. Check your connection or try again.</span>}
+      </p>}
       {pending && <div className="disconnect" role="group" aria-label={'Disconnect ' + source}>
         {count ? <>
           <p>Disconnect {source} and keep {imports}{hidden > 0 && ', including ' + hidden + ' hidden'}?</p>

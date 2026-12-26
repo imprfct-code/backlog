@@ -2,7 +2,7 @@ import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
-  ListPlus, Plus, Search, SlidersHorizontal, SquareCheck, X,
+  ListPlus, Plus, RefreshCw, Search, SlidersHorizontal, SquareCheck, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
@@ -12,6 +12,7 @@ import { Board } from './Board'
 import { ListBar, ListsButton } from './ListBar'
 import { listDataNotice, matchesTag, tagOptions } from './listGames'
 import type { Lists } from './useLists'
+import type { useProgress } from './useProgress'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import './library.css'
 
@@ -21,6 +22,7 @@ type Props = {
   lists: Lists
   games: Game[]
   importGames: () => void
+  progress: ReturnType<typeof useProgress>['control']
   times: Record<string, GameTimes>
   add: () => void
   edit: (game: Game) => void
@@ -46,7 +48,7 @@ const timeOptions = [
   ...[2, 5, 10, 20, 40].map(hours => ({value: String(hours), label: 'Up to ' + hours + 'h left'})),
 ]
 
-export default function Library({ query, games, lists, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames }: Props) {
+export default function Library({ query, games, lists, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames, progress }: Props) {
   const {params, update} = query
   const active = lists.active
   const source = active?.games ?? games
@@ -251,7 +253,16 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
             <button className="tool filters" aria-label="Filters" title="Filters" aria-expanded={filters}
               onClick={() => setFilters(!filters)}><SlidersHorizontal size={17}/><span>Filters</span>{activeFilters || null}</button>
           </div>
-          <button className="tool import" aria-label="Import" title="Import games" onClick={importGames}><CloudDownload size={18}/>Import</button>
+          <div className="library-imports">
+            {progress && <button className="tool sync" aria-label={progress.busy ? 'Syncing progress' : 'Sync progress'}
+              title={'Sync progress from ' + progress.linked.join(' and ')} aria-busy={progress.busy}
+              disabled={progress.busy} onClick={progress.sync}>
+              <RefreshCw size={16}/><span>{progress.busy ? 'Syncing…' : 'Sync'}</span>
+            </button>}
+            <button className="tool import" aria-label="Import" title="Import games" onClick={importGames}>
+              <CloudDownload size={18}/><span>Import</span>
+            </button>
+          </div>
           <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
         </div>
         <ListBar lists={lists} visible={visible} filters={rules}/>

@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
 import { catalog, catalogId, validCover } from '../catalog.ts'
-import { applyGameChanges, platforms, resolveStatus, statuses, type Game, type ImportedGame, type Review } from '../shared.ts'
+import {
+  applyGameChanges, mergedProgress, platforms, resolveStatus, sources, statuses,
+  type Game, type ImportedGame, type Review, type Source,
+} from '../shared.ts'
 import { sameGame } from '../wishlist.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
@@ -10,8 +13,9 @@ import { requireUser } from './auth.ts'
 import { avatarFor } from './avatars.ts'
 import { appendGame, readLists, removeFromLists } from './lists.ts'
 import { readPlan, removeFromPlan } from './plan.ts'
-import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
-import { fetchSteam, parseSteam } from './steam.ts'
+import { indexImports, registerProgress } from './progress.ts'
+import { parsePsn } from './psn.ts'
+import { parseSteam } from './steam.ts'
 import { removeFromTiers } from './tiers.ts'
 import { removeOwnedWish } from './wishlist.ts'
 
@@ -46,14 +50,12 @@ const statusUpdate = selection.extend({
   status: z.enum([...statuses, 'auto']),
 })
 const visibilityUpdate = selection.extend({ hidden: z.boolean() })
-const importPlatform = z.enum(['Steam', 'PSN'])
+const importPlatform = z.enum(sources)
 const importInput = z.strictObject({
   platform: importPlatform,
   profile: z.string().trim().min(1).max(500).optional(),
   data: z.unknown().optional(),
 }).refine(input => (input.profile === undefined) !== (input.data === undefined))
-
-type ImportInput = z.infer<typeof importInput>
 
 function updateReview(review?: Review | null, previous?: Review | null) {
   if (review === undefined) return previous
@@ -67,22 +69,7 @@ function titleKey(title: string) {
   return title.replace(/[®™]/g, '').trim().toLowerCase()
 }
 
-function updatedAchievements(item: ImportedGame, previous?: Game) {
-  const earned = item.earned ?? previous?.earned
-  const total = item.total ?? previous?.total
-  if (total !== undefined && (earned ?? 0) > total) return
-  if (previous?.earned === undefined && previous?.total === undefined) return { earned, total }
-
-  if (item.lastPlayed && previous.lastPlayed) {
-    if (item.lastPlayed < previous.lastPlayed) return
-    if (item.lastPlayed > previous.lastPlayed && item.earned !== undefined && item.total) return { earned, total }
-  }
-  // Trophy-only exports have no play date. Only a newer, complete snapshot can lower a count.
-  if ((earned ?? 0) < (previous.earned ?? 0) || (total ?? 0) < (previous.total ?? 0)) return
-  return { earned, total }
-}
-
-function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previous?: Game): Game {
+function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game {
   const entry = platform === 'Steam'
     ? catalog.find(game => String(game.appId) === item.externalId)
     : catalog.find(game => titleKey(game.title) === titleKey(item.title))
@@ -104,9 +91,7 @@ function mergeGame(platform: ImportInput['platform'], item: ImportedGame, previo
     hours: previous?.hours ?? entry?.hours ?? null,
     genre: previous?.genre || entry?.genre || '',
     cover: previous?.cover || entry?.cover || item.cover,
-    minutes: Math.max(item.minutes, previous?.minutes ?? 0),
-    ...updatedAchievements(item, previous),
-    lastPlayed: Math.max(item.lastPlayed ?? 0, previous?.lastPlayed ?? 0) || undefined,
+    ...mergedProgress(item, previous),
   })
 }
 
@@ -135,6 +120,8 @@ export function registerLibrary(app: Express, db: Database) {
       platform TEXT NOT NULL,
       profile TEXT,
       sync_id TEXT NOT NULL,
+      synced_at INTEGER,
+      attempted_at INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, platform)
     );
   `)
@@ -157,6 +144,19 @@ export function registerLibrary(app: Express, db: Database) {
   function list(userId: string): Game[] {
     return select.all(userId).map(readGame)
   }
+
+  function gamesFor(userId: string, platform: Source) {
+    return platformGames.all(userId, platform).map(readGame)
+  }
+
+  const limit = limitRequests(db, 'sync', {
+    limit: 6,
+    windowMs: 10 * 60 * 1000,
+    keyGenerator: (_req, res) => res.locals.user.id,
+    skip: req => req.route.path === '/api/import' && !req.body?.profile,
+    message: 'Too many sync requests. Try again in 10 minutes.',
+  })
+  const progress = registerProgress(app, db, limit, gamesFor)
 
   function duplicateMessage(userId: string, game: Game) {
     for (const row of platformGames.iterate(userId, game.platform)) {
@@ -195,7 +195,8 @@ export function registerLibrary(app: Express, db: Database) {
     const games = list(userId)
     const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
     const tier = db.prepare('SELECT share_id FROM tier_shares WHERE user_id = ?').get(userId)
-    res.json({ games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games), shareId: tier?.share_id ?? null })
+    res.json({ games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games),
+      shareId: tier?.share_id ?? null, sync: progress.status(userId) })
   })
 
   app.post('/api/games', requireUser, (req, res) => {
@@ -380,7 +381,8 @@ export function registerLibrary(app: Express, db: Database) {
     ON CONFLICT (user_id, platform) DO UPDATE SET sync_id = excluded.sync_id
   `)
   const saveProfile = db.prepare(`
-    UPDATE import_profiles SET profile = ? WHERE user_id = ? AND platform = ? AND sync_id = ? RETURNING user_id
+    UPDATE import_profiles SET profile = ?, synced_at = ?, attempted_at = ?
+    WHERE user_id = ? AND platform = ? AND sync_id = ? RETURNING user_id
   `)
 
   app.get('/api/import', requireUser, (_req, res) => {
@@ -389,6 +391,7 @@ export function registerLibrary(app: Express, db: Database) {
       Steam: Boolean(process.env.STEAM_API_KEY?.trim()),
       PSN: Boolean(process.env.PSN_NPSSO?.trim()),
       profiles: Object.fromEntries(rows.map(row => [row.platform, row.profile])),
+      sync: progress.status(res.locals.user.id),
     })
   })
 
@@ -411,40 +414,20 @@ export function registerLibrary(app: Express, db: Database) {
     res.sendStatus(204)
   })
 
-  async function loadImport({ platform, profile, data }: ImportInput, userId: string) {
-    if (platform === 'PSN') return profile ? fetchPsn(profile) : parsePsn(data)
-    if (!profile) return parseSteam(data)
-    const knownAppIds = new Set<string>()
-    const hiddenAppIds = new Set<string>()
-    for (const game of list(userId)) {
-      if (game.platform !== 'Steam' || !game.externalId) continue
-      if (game.hidden) hiddenAppIds.add(game.externalId)
-      else if (game.total != null) knownAppIds.add(game.externalId)
-    }
-    return fetchSteam(profile, knownAppIds, hiddenAppIds)
-  }
-
-  const limit = limitRequests(db, 'sync', {
-    limit: 6,
-    windowMs: 10 * 60 * 1000,
-    keyGenerator: (_req, res) => res.locals.user.id,
-    skip: req => !req.body?.profile,
-    message: 'Too many sync requests. Try again in 10 minutes.',
-  })
-
   app.post('/api/import', requireUser, limit, async (req, res) => {
     const { data } = importInput.safeParse(req.body)
     if (!data) {
       res.status(400).json({ error: 'Select a platform and provide a profile or JSON file.' })
       return
     }
-    const { platform, profile } = data
+    const { platform, profile, data: file } = data
     const userId = res.locals.user.id
-    const syncId = profile ? randomUUID() : null
-    if (syncId) startSync.run(userId, platform, syncId)
+    const syncId = randomUUID()
+    if (profile) startSync.run(userId, platform, syncId)
     let items: ImportedGame[]
     try {
-      items = await loadImport(data, userId)
+      if (profile) items = await progress.load({userId, platform, profile, syncId}, 'import')
+      else items = platform === 'PSN' ? parsePsn(file) : parseSteam(file)
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Import failed.' })
       return
@@ -457,7 +440,8 @@ export function registerLibrary(app: Express, db: Database) {
     }
 
     const result = db.transaction(() => {
-      if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], userId, platform, syncId)) return
+      const now = Date.now()
+      if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], now, now, userId, platform, syncId)) return
       const removed = new Set(exclusions.all(userId, platform).map(row => row.external_id))
       const incoming = items.filter(({ externalId, psnPlayId }) => {
         if (!removed.has(externalId) && (!psnPlayId || !removed.has(psnPlayId))) return true
@@ -468,18 +452,13 @@ export function registerLibrary(app: Express, db: Database) {
       })
       let added = 0
       let skipped = items.length - incoming.length
-      const games = list(userId).filter(game => game.platform === platform)
-      const imported = new Map<string, Game>()
-      const matches = platform === 'PSN' ? psnMatches(games, incoming) : undefined
-      for (const game of games) {
-        if (game.externalId) imported.set(game.externalId, game)
-        if (game.psnPlayId) imported.set(game.psnPlayId, game)
-      }
+      const games = gamesFor(userId, platform)
+      const imported = indexImports(platform, games, incoming)
       const manual = new Map(games.filter(game => !game.externalId).map(game => [titleKey(game.title), game]))
       for (const item of incoming) {
         const key = titleKey(item.title)
         const previous = imported.get(item.externalId) ?? (item.psnPlayId ? imported.get(item.psnPlayId) : undefined)
-          ?? matches?.get(item.externalId) ?? manual.get(key)
+          ?? manual.get(key)
         if (previous?.hidden) {
           skipped++
           continue
@@ -488,7 +467,8 @@ export function registerLibrary(app: Express, db: Database) {
         save(userId, game)
         if (!previous) added++
         else if (!previous.externalId) manual.delete(key)
-        imported.set(item.externalId, game)
+        if (game.externalId) imported.set(game.externalId, game)
+        if (game.psnPlayId) imported.set(game.psnPlayId, game)
       }
       return { added, updated: items.length - added - skipped, skipped }
     })
@@ -496,6 +476,8 @@ export function registerLibrary(app: Express, db: Database) {
       res.status(409).json({ error: 'This sync is no longer active.' })
       return
     }
-    res.json({ games: list(userId), ...result })
+    res.json({ games: list(userId), sync: progress.status(userId), ...result })
   })
+
+  return progress.syncNext
 }

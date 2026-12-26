@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ImportedGame } from '../shared.ts'
+import type { Game, ImportedGame } from '../shared.ts'
 
 const achievements = z.array(z.object({ achieved: z.union([z.literal([0, 1]), z.boolean()]) }))
 const playerStats = z.object({ achievements: achievements.optional() })
@@ -7,7 +7,7 @@ const statsResponse = z.object({ playerstats: playerStats })
 const steamGame = z.object({
   appid: z.uint32().positive(),
   name: z.string().trim().optional(),
-  playtime_forever: z.uint32().default(0),
+  playtime_forever: z.uint32().max(100_000_000).default(0),
   playtime_2weeks: z.uint32().default(0),
   rtime_last_played: z.uint32().default(0),
   has_community_visible_stats: z.boolean().optional(),
@@ -110,7 +110,7 @@ export async function steamAvatar(profile: string, signal: AbortSignal) {
   return player?.avatarfull || player?.avatarmedium || player?.avatar
 }
 
-function achievementQueue(games: SteamGame[], knownAppIds: ReadonlySet<string>) {
+function achievementQueue(games: SteamGame[], stored: Map<string, Game>, automatic: boolean) {
   const played = games
     .filter(game => game.has_community_visible_stats !== false && (game.playtime_forever || game.rtime_last_played))
     .sort((a, b) =>
@@ -119,9 +119,24 @@ function achievementQueue(games: SteamGame[], knownAppIds: ReadonlySet<string>) 
       b.playtime_forever - a.playtime_forever
     )
 
+  if (automatic) {
+    const yesterday = Date.now() - 86_400_000
+    const changed: SteamGame[] = []
+    const recent: SteamGame[] = []
+    const missing: SteamGame[] = []
+    for (const game of played) {
+      const previous = stored.get(String(game.appid))
+      const lastPlayed = game.rtime_last_played * 1000
+      if (!previous || lastPlayed > (previous.lastPlayed ?? 0) || game.playtime_forever > previous.minutes) changed.push(game)
+      else if (lastPlayed >= yesterday) recent.push(game)
+      else if (!previous.total) missing.push(game)
+    }
+    return [...changed, ...recent, ...missing].slice(0, 10)
+  }
+
   // Refresh recent games first, then fill gaps in large libraries across successive imports.
   const older = played.slice(10)
-  const hasStats = (game: SteamGame) => knownAppIds.has(String(game.appid))
+  const hasStats = (game: SteamGame) => stored.get(String(game.appid))?.total != null
   return [
     ...played.slice(0, 10),
     ...older.filter(game => !hasStats(game)),
@@ -145,16 +160,20 @@ async function loadAchievements(steamid: string, queue: SteamGame[]) {
 
 export async function fetchSteam(
   profile: string,
-  knownAppIds: ReadonlySet<string> = new Set(),
-  hiddenAppIds: ReadonlySet<string> = new Set(),
+  library: Game[],
+  mode: 'import' | 'manual' | 'auto',
 ): Promise<ImportedGame[]> {
   const steamid = await resolveSteamId(profile)
   const result = await request('IPlayerService/GetOwnedGames/v1', {
     input_json: JSON.stringify({ steamid, include_appinfo: true, include_played_free_games: true }),
   })
   if (!result) throw new Error('Steam could not load your library. Check your profile and try again.')
-  const games = ownedGames(result)
-  const visible = games.filter(game => !hiddenAppIds.has(String(game.appid)))
-  await loadAchievements(steamid, achievementQueue(visible, knownAppIds))
+  const stored = new Map<string, Game>()
+  for (const game of library) {
+    if (game.externalId) stored.set(game.externalId, game)
+  }
+  const games = ownedGames(result).filter(game => mode === 'import' || stored.has(String(game.appid)))
+  const visible = games.filter(game => !stored.get(String(game.appid))?.hidden)
+  await loadAchievements(steamid, achievementQueue(visible, stored, mode === 'auto'))
   return games.map(toGame)
 }

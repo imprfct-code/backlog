@@ -12,10 +12,11 @@ interface Env {
 
 export class Backlog extends DurableObject<Env> {
   private readonly port: number
+  private readonly syncNext: () => Promise<number>
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    const app = createApp({
+    const {app, syncNext} = createApp({
       db: cloudDatabase(ctx.storage),
       loadTimes: assetTimes(env.ASSETS),
       origins: env.APP_ORIGIN ? [new URL(env.APP_ORIGIN).origin] : undefined,
@@ -24,6 +25,15 @@ export class Backlog extends DurableObject<Env> {
     const address = app.listen(0).address()
     if (!address || typeof address === 'string') throw new Error('Could not start the API')
     this.port = address.port
+    this.syncNext = syncNext
+    ctx.blockConcurrencyWhile(async () => {
+      if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + 30_000)
+    })
+  }
+
+  async alarm() {
+    const next = await this.syncNext().catch(() => Date.now() + 60_000)
+    await this.ctx.storage.setAlarm(next)
   }
 
   fetch(request: Request) {

@@ -17,7 +17,7 @@ const origins = process.env.APP_ORIGIN
 mkdirSync('data', { recursive: true, mode: 0o700 })
 const db = new DatabaseSync(process.env.DATABASE_PATH ?? 'data/backlog.sqlite')
 db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000')
-const app = createApp({
+const {app, syncNext} = createApp({
   db: nodeDatabase(db),
   loadTimes: loadLocalTimes,
   origins,
@@ -25,6 +25,12 @@ const app = createApp({
   trustProxy: process.env.TRUST_PROXY === '1',
 })
 const server = createServer(app)
+
+async function syncProgress() {
+  const next = await syncNext().catch(() => Date.now() + 60_000)
+  setTimeout(syncProgress, next - Date.now()).unref()
+}
+setTimeout(syncProgress, 30_000).unref()
 
 if (development) {
   const { createServer } = await import('vite')

@@ -55,7 +55,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   app.use('/api', express.json())
 
   registerAuth(app, db)
-  registerLibrary(app, db)
+  const syncNext = registerLibrary(app, db)
   registerLists(app, db)
   registerWishlist(app, db)
   registerBackground(app, db)
@@ -71,5 +71,5 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
     else res.status(500).json({ error: 'Something went wrong. Try again.' })
   }
   app.use(handleError)
-  return app
+  return {app, syncNext}
 }

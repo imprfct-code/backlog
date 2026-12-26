@@ -6,10 +6,11 @@ import { MobileMenu, MobileNav, TopBar } from './TopBar'
 import { useBackground } from './Background'
 import { useWishlist } from './useWishlist'
 import { useLists } from './useLists'
+import { useProgress } from './useProgress'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
-import { applyGameChanges, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type User } from '../shared'
+import { applyGameChanges, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
 import { api } from './api'
 import { catalog, catalogId } from '../catalog'
 import type { GameList } from '../lists'
@@ -25,7 +26,7 @@ import './style.css'
 import './mobile.css'
 
 type Session = {user: User | null}
-type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null, lists: GameList[]}
+type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null, lists: GameList[], sync: SyncStatus}
 type GameMetadata = {times: Record<string, GameTimes>, tags?: Record<string, string[]>}
 const guestPlanKey = 'backlog.guest.plan'
 const AccountDialog = lazy(() => import('./AccountDialog'))
@@ -92,6 +93,7 @@ function App() {
   const background = useBackground(user?.id)
   const {page, dialog, open, navigate, onVisibility, publicId, init, libraryQuery, confirmDismiss} = useNavigation(games, plan, user?.username)
   const [notice, setNotice] = useState<string | {text: string, undo: Game[]}>('')
+  const progress = useProgress(setGames, setNotice)
   const [revision, setRevision] = useState(0)
   const [guide, setGuide] = useState(false)
   const {times, tags, retryTimes} = useTimes(games)
@@ -100,15 +102,18 @@ function App() {
   async function openLibrary(next: Session, reset = false) {
     const request = ++libraryVersion.current
     setSession(undefined)
+    progress.load()
     const library = next.user ? await api<LibraryData>('/api/games') : {
       games: guestGames(),
       lists: undefined,
+      sync: undefined,
       shareId: null,
       hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
       plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
     }
     if (request !== libraryVersion.current) return
     lists.load(next.user ? library.lists ?? [] : undefined)
+    progress.load(library.sync)
     setPlan(library.plan)
     setGames(library.games)
     setRemovedIds(library.hidden)
@@ -147,6 +152,8 @@ function App() {
   }
 
   function disconnect(source: Source, removed: boolean) {
+    if (version !== libraryVersion.current) return
+    progress.disconnect(source)
     const attached = (game: Game) => game.platform === source && game.externalId && !game.detached
     if (!removed) {
       setGames(current => current.map(game => attached(game) ? {...game, detached: true} : game))
@@ -354,6 +361,7 @@ function App() {
             wishlist={() => navigate('Wishlist')}/> :
             <Suspense fallback={<p className="muted">Loading library…</p>}>
               <Library key={page + revision} query={libraryQuery} games={games} lists={lists} add={add} edit={open} importGames={() => open('import')}
+                progress={progress.control}
                 hide={hide} showHidden={showHidden} hiddenCount={hiddenGames.length} times={times ?? {}} setStatuses={setStatuses}
                 toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />
             </Suspense>}
@@ -375,6 +383,7 @@ function App() {
             {(dialog === 'import' || dialog === 'playstation') && <ImportDialog games={allGames} onDisconnect={disconnect}
               initialPlatform={dialog === 'playstation' ? 'PSN' : 'Steam'} guest={!user} signIn={() => open('account')} finish={(result, active) => {
                 if (version !== libraryVersion.current) return
+                progress.load(result.sync)
                 setGames(result.games)
                 if (result.games.some(game => !game.hidden && game.status === 'Playing')) setGuide(false)
                 wishes.acquired(result.games)

@@ -8,7 +8,12 @@ export type User = {
 
 export const usernamePattern = /^[a-z0-9_-]{3,30}$/
 
-export const platforms = ['Steam', 'PSN', 'Nintendo', 'Xbox', 'Epic Games', 'Other'] as const
+export const sources = ['Steam', 'PSN'] as const
+export type Source = typeof sources[number]
+export const syncIntervalHours = 6
+export type SyncStatus = Partial<Record<Source, { syncedAt: number | null, failed: boolean }>>
+
+export const platforms = [...sources, 'Nintendo', 'Xbox', 'Epic Games', 'Other'] as const
 export type Platform = typeof platforms[number]
 export const statuses = ['Backlog', 'Playing', 'Continuous', 'Paused', 'Beaten', 'Dropped'] as const
 export type Status = typeof statuses[number]
@@ -80,6 +85,39 @@ export type Game = GameInput & Progress & {
   detached?: boolean
   hidden?: boolean
   createdAt: number
+}
+
+type PlayProgress = Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>
+export type GameProgress = PlayProgress & {id: string}
+
+function updatedAchievements(item: PlayProgress, previous?: Game) {
+  const earned = item.earned ?? previous?.earned
+  const total = item.total ?? previous?.total
+  if (total !== undefined && (earned ?? 0) > total) return
+  if (previous?.earned === undefined && previous?.total === undefined) return { earned, total }
+
+  if (item.lastPlayed && previous.lastPlayed) {
+    if (item.lastPlayed < previous.lastPlayed) return
+    if (item.lastPlayed > previous.lastPlayed && item.earned !== undefined && item.total) return { earned, total }
+  }
+  // Trophy-only exports have no play date. Only a newer, complete snapshot can lower a count.
+  if ((earned ?? 0) < (previous.earned ?? 0) || (total ?? 0) < (previous.total ?? 0)) return
+  return { earned, total }
+}
+
+export function mergedProgress(item: PlayProgress, previous?: Game) {
+  return {
+    minutes: Math.max(item.minutes, previous?.minutes ?? 0),
+    ...updatedAchievements(item, previous),
+    lastPlayed: Math.max(item.lastPlayed ?? 0, previous?.lastPlayed ?? 0) || undefined,
+  }
+}
+
+export function applyProgress(game: Game, item: PlayProgress) {
+  const next = resolveStatus({...game, ...mergedProgress(item, game)})
+  if (next.minutes === game.minutes && next.lastPlayed === game.lastPlayed && next.earned === game.earned &&
+    next.total === game.total && next.status === game.status) return game
+  return next
 }
 
 export type GameChanges = Partial<GameInput> & {addMinutes?: number}

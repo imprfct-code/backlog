@@ -1,12 +1,12 @@
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { CloudDownload } from 'lucide-react'
-import type { Game } from '../shared'
+import { syncIntervalHours, type Game, type SyncStatus } from '../shared'
 import { api } from './api'
 import { PlatformIcon } from './ui'
 import { Connection, sources, type ConnectionProps, type ImportSettings, type Source } from './Connections'
 import './account.css'
 
-type Result = { games: Game[], added: number, updated: number, skipped: number }
+type Result = { games: Game[], added: number, updated: number, skipped: number, sync: SyncStatus }
 
 type Props = ConnectionProps & {
   initialPlatform?: Source
@@ -83,7 +83,7 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
           </div>
           {!settings && !error && <p className="muted" role="status">Loading import options…</p>}
           {settings && <>
-            <Connection key={platform} source={platform} profile={linked} games={games} busy={busy} setBusy={setBusy}
+            <Connection key={platform} source={platform} profile={linked} sync={settings.sync[platform]} games={games} busy={busy} setBusy={setBusy}
               onDisconnect={(source, removed) => {
                 setSettings({...settings, profiles: {...settings.profiles, [platform]: undefined}})
                 setMessage(source + ' disconnected. ' + (removed ? 'Imported games deleted.' : 'Your games are still in your library.'))
@@ -103,13 +103,13 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
                   autoCapitalize="none" autoComplete="off" spellCheck={false} inputMode={steam ? 'url' : 'text'}/>
                 <span className="muted">{linked
                   ? 'Import another profile to replace this connection.'
-                  : 'We’ll link this public profile after import.'}</span>
+                  : `We’ll link this public profile and sync progress every ${syncIntervalHours} hours.`}</span>
                 <span className="muted">{steam ? 'Set Game details to Public. Each sync checks achievements for up to 30 games.' :
                   'We read public games and trophies through an unofficial PSN connection.'}</span>
               </label>
             )}
             <button type="submit" className="btn primary" disabled={busy}>
-              <CloudDownload size={17}/>{busy ? 'Importing…' : fileMode ? 'Import games' : linked ? 'Sync games' : 'Import and link'}
+              <CloudDownload size={17}/>{busy ? 'Importing…' : fileMode || linked ? 'Import games' : 'Import and link'}
             </button>
             {online && <button className="link" type="button" disabled={busy}
               onClick={() => { setMode(fileMode ? 'profile' : 'file'); setError('') }}>
