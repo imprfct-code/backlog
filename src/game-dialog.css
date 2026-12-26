@@ -128,6 +128,8 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 .editor-actions { border-top: 1px solid var(--line); padding-top: 18px; }
 .editor-actions .icon-btn { width: 40px; height: 40px; }
 .game-search { container: lookup / inline-size; grid-template-columns: minmax(0, 1fr); }
+.search-heading { justify-content: space-between; flex-wrap: wrap; padding-right: 40px; margin-block: -10px -4px; }
+.search-heading h2 { margin: 0; }
 .game-lookup { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; }
 .game-lookup .search { width: 100%; height: 44px; background: #100d16; border-color: #493b50; color: #c3b6ce; }
 .game-lookup .search input { font-size: 15px; }
@@ -163,12 +165,16 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 .search-actions { flex-wrap: wrap; justify-content: space-between; }
 .search-actions .btn:only-child { width: 100%; }
 @container lookup (max-width: 355px) {
+  .search-heading .store-picker button { padding-inline: 7px; }
   .game-lookup .btn { padding-inline: 11px; gap: 6px; }
   .game-lookup .search input { font-size: 16px; }
   .search-actions .btn { min-height: 44px; }
 }
+@container lookup (max-width: 320px) {
+  .search-heading .store-picker span { display: none; }
+}
 @container lookup (max-width: 282px) {
-  .game-lookup .btn .brand-icon, .game-lookup .search > svg { display: none; }
+  .game-lookup .search > svg { display: none; }
   .search-game button:first-child { gap: 8px; }
 }
 .wish-toggle[aria-pressed=true] { color: var(--rose); }

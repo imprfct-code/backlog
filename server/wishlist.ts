@@ -1,7 +1,7 @@
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
 import { validCover } from '../catalog.ts'
-import type { Game } from '../shared.ts'
+import { platforms, type Game } from '../shared.ts'
 import { sameGame, wishKeys, type Wish } from '../wishlist.ts'
 import type { Database, Statement } from './database.ts'
 import { requireUser } from './auth.ts'
@@ -10,6 +10,7 @@ const wishInput = z.object({
   title: z.string().trim().min(1).max(256),
   cover: z.string().max(2048).refine(validCover),
   appId: z.int().positive().max(4_294_967_295).optional(),
+  platform: z.enum(platforms).optional(),
   genre: z.string().trim().max(100).optional(),
   release: z.string().trim().max(100).optional(),
 })

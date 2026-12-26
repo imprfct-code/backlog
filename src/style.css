@@ -114,6 +114,24 @@ main { padding: 0 0 50px; min-width: 0; container-type: inline-size; animation: 
 .search input:focus-visible { background: none; }
 .search button { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-right: -8px; border-radius: 6px; }
 .search button:hover { color: var(--ink); }
+.store-picker { display: flex; gap: 2px; padding: 3px; background: #100d16; border: 1px solid #392f42; border-radius: 10px; }
+.store-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.store-picker span { display: flex; }
+.store-picker button:hover { color: var(--ink); }
+.store-picker button[aria-pressed=true] { color: var(--rose); background: #351f22; }
+.store-picker button:focus-visible { outline: 2px solid var(--rose); }
+@media (pointer: coarse) { .store-picker button { min-height: 40px; } }
 input::placeholder, textarea::placeholder { color: #a99eb3; opacity: 1; }
 kbd { font-family: inherit; font-size: 12px; color: var(--muted); }
 .game-title { min-width: 0; font-size: 14px; overflow-wrap: anywhere; font-weight: 540; color: #e6e6ea; letter-spacing: -.018em; }

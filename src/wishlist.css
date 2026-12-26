@@ -42,7 +42,8 @@
 
 @container (max-width: 650px) {
   .wishlist { gap: 20px; }
-  .wish-heading .search { height: 44px; max-width: none; }
+  .wish-heading { justify-content: space-between; gap: 12px 8px; }
+  .wish-heading .search { order: 1; flex-basis: 100%; height: 44px; max-width: none; }
   .wish-heading .search input { font-size: 16px; }
   .wish-grid { gap: 0; }
   .wish { gap: 14px; }
@@ -52,6 +53,6 @@
   .wish-actions .wish-owned { background: #162b25; }
   .wish-actions .icon-btn { margin-left: auto; width: 44px; background: var(--panel); }
 }
-@container (max-width: 480px) {
-  .wish-heading .search { flex-basis: 100%; }
+@container (max-width: 340px) {
+  .wish-heading .store-picker button { padding-inline: 7px; }
 }

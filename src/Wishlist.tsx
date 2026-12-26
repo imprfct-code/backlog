@@ -4,9 +4,10 @@ import { catalog } from '../catalog'
 import type { Game, Platform } from '../shared'
 import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
-import { api } from './api'
+import type { Source } from './Connections'
 import { PlatformSelect } from './Dropdown'
 import { matchesTitle } from './games'
+import { searchStore, StorePicker } from './StoreSearch'
 import { Cover, Modal } from './ui'
 import './wishlist.css'
 
@@ -28,36 +29,36 @@ function releaseDate(release?: string) {
   return day.getTime() > Date.now() ? date.format(day) : undefined
 }
 
-function useSteamSearch(term: string) {
-  const [result, setResult] = useState<{term: string, games: Wish[], failed?: boolean}>()
+function useStoreSearch(term: string, platform: Source) {
+  const [result, setResult] = useState<{term: string, platform: Source, games: Wish[], failed?: boolean}>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!term) return
     let active = true
     const timer = setTimeout(async () => {
       try {
-        const {games} = await api<{games: Wish[]}>('/api/search?q=' + encodeURIComponent(term))
-        if (active) setResult({term, games})
+        const games = await searchStore(term, platform)
+        if (active) setResult({term, platform, games})
       } catch {
-        if (active) setResult({term, games: [], failed: true})
+        if (active) setResult({term, platform, games: [], failed: true})
       }
     }, 350)
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [term, attempt])
+  }, [term, platform, attempt])
   function retry() {
     setResult(undefined)
     setAttempt(value => value + 1)
   }
-  return {steam: result?.term === term ? result : undefined, retry}
+  return {result: result?.term === term && result.platform === platform ? result : undefined, retry}
 }
 
-function matchingGames(query: string, wishlist: Wish[], steam: Wish[], games: Game[]) {
+function matchingGames(query: string, wishlist: Wish[], store: Source, matches: Wish[], games: Game[]) {
   const results = wishlist.filter(game => matchesTitle(game.title, query))
-  const local = [...upcoming, ...released].filter(game => matchesTitle(game.title, query))
-  for (const game of [...local, ...steam]) {
+  const local = store === 'PSN' ? [] : [...upcoming, ...released].filter(game => matchesTitle(game.title, query))
+  for (const game of [...local, ...matches]) {
     const index = results.findIndex(other => sameGame(other, game))
     if (index < 0) results.push(game)
     else if (game.release && !results[index].release) results[index] = {...results[index], release: game.release}
@@ -73,16 +74,17 @@ function matchingGames(query: string, wishlist: Wish[], steam: Wish[], games: Ga
 
 export default function Wishlist({games, hidden, wishlist, change, acquire, edit}: Props) {
   const [text, setText] = useState('')
+  const [store, setStore] = useState<Source>('Steam')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [moving, setMoving] = useState<{wish: Wish, platform?: Platform}>()
   const input = useRef<HTMLInputElement>(null)
   const title = text.trim()
   const term = title.toLowerCase()
-  const {steam, retry} = useSteamSearch(term)
-  const manual = {title, cover: ''}
+  const {result, retry} = useStoreSearch(term, store)
+  const manual = {title, cover: '', platform: store}
   const owned = useMemo(() => lookup([...games.filter(game => !game.hidden), ...games.filter(game => game.hidden)]), [games])
-  const results = term ? matchingGames(term, wishlist, steam?.games ?? [], games).filter(item => !owned(item)?.hidden) : []
+  const results = term ? matchingGames(term, wishlist, store, result?.games ?? [], games).filter(item => !owned(item)?.hidden) : []
   const saved = useMemo(() => lookup(wishlist), [wishlist])
   const suggest = (wish: Wish) => !owned(wish) && !saved(wish) && !hidden.includes(wish.appId ?? 0)
   const coming = term ? [] : upcoming.filter(item => (!item.release || releaseDate(item.release)) && suggest(item))
@@ -136,12 +138,12 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
             <h3 dir="auto">{item.title}</h3>
             {release ? <p className="wish-date muted">
               <CalendarDays size={14}/><span>{release}</span>
-            </p> : item.genre && <p className="muted">{item.genre}</p>}
+            </p> : (item.genre || item.platform) && <p className="muted">{item.genre || item.platform}</p>}
             <div className="wish-actions">
               {inLibrary ? <button className="wish-owned" aria-haspopup="dialog" aria-label={'Open ' + inLibrary.title + ' in library'}
                 onClick={() => edit(inLibrary)}><ArrowRight size={16}/>Open in library</button>
                 : wish ? <button disabled={busy} aria-label={'Move ' + item.title + ' to library'} aria-haspopup="dialog"
-                  onClick={() => {setError(''); setMoving({wish})}}><LibraryBig size={16}/>Move to library</button>
+                  onClick={() => {setError(''); setMoving({wish, platform: wish.platform})}}><LibraryBig size={16}/>Move to library</button>
                 : <button disabled={busy} aria-label={'Add ' + item.title + ' to wishlist'}
                   onClick={() => run(() => change(item, true))}><BookmarkPlus size={16}/>Add to wishlist</button>}
               {wish && <button className="icon-btn" disabled={busy} title="Remove from wishlist"
@@ -170,16 +172,17 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
             }}/>
           {text && <button aria-label="Clear search" onClick={clear}><X size={16}/></button>}
         </div>
+        <StorePicker value={store} onChange={setStore}/>
       </div>
       {error && !moving && <p className="error" role="alert">{error}</p>}
       {term ? <section>
         <h2>Search results</h2>
         {results.length > 0 && shelf(results)}
-        {!steam && <p className="muted" role="status">Searching Steam…</p>}
-        {steam?.failed && <p className="muted" role="status">
-          Steam search is unavailable. <button className="link" onClick={retry}>Try again</button>
+        {!result && <p className="muted" role="status">Searching {store}…</p>}
+        {result?.failed && <p className="muted" role="status">
+          {store} search is unavailable. <button className="link" onClick={retry}>Try again</button>
         </p>}
-        {steam && !steam.failed && !results.length && <p className="muted" role="status">No matching games found.</p>}
+        {result && !result.failed && !results.length && <p className="muted" role="status">No matching games found.</p>}
         {!exact && suggest(manual) &&
           <button className="wish-manual link row" disabled={busy} onClick={() => run(() => change(manual, true))}>
             <Plus size={16}/><span>Add “<bdi>{title}</bdi>” manually</span>

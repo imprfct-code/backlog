@@ -3,8 +3,10 @@ import { z } from 'zod'
 import type { Wish } from '../wishlist.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
+import { searchPsn } from './psn.ts'
 
 const query = z.string().trim().min(1).max(100)
+const store = z.enum(['Steam', 'PSN']).default('Steam')
 const results = z.object({
   items: z.array(z.object({ name: z.string(), logo: z.string() })),
 })
@@ -88,10 +90,16 @@ export function registerSearch(app: Express, db: Database) {
       res.status(400).json({ error: 'Enter a game title of up to 100 characters.' })
       return
     }
+    const { data: platform } = store.safeParse(req.query.platform)
+    if (!platform) {
+      res.status(400).json({ error: 'Select Steam or PSN.' })
+      return
+    }
     try {
-      res.json({ games: await searchSteam(data) })
+      const games = platform === 'PSN' ? await searchPsn(data) : await searchSteam(data)
+      res.json({ games })
     } catch {
-      res.status(502).json({ error: 'Steam search is unavailable. Try again later or add the game manually.' })
+      res.status(502).json({ error: platform + ' search is unavailable. Try again later or add the game manually.' })
     }
   })
 }

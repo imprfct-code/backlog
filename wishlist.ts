@@ -1,12 +1,15 @@
+import type { Platform } from './shared.ts'
+
 export type Wish = {
   title: string
   cover: string
   appId?: number
+  platform?: Platform
   genre?: string
   release?: string
 }
 
-export function wishKeys(game: Wish & { platform?: string, externalId?: string }) {
+export function wishKeys(game: Wish & { externalId?: string }) {
   const appId = game.appId || (game.platform === 'Steam' ? Number(game.externalId) : null)
   const title = game.title.trim().toLowerCase()
   const titleKey = title.normalize('NFD').replace(/[^\p{L}\p{N}+#]/gu, '') || title

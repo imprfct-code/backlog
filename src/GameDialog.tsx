@@ -6,15 +6,15 @@ import { catalog } from '../catalog'
 import { platforms, type Game, type GameChanges, type GameInput, type GameTimes } from '../shared'
 import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
-import { api } from './api'
+import type { Source } from './Connections'
 import { duration, gameEstimate, matchesTitle, newGame } from './games'
 import { PlatformSelect, StatusSelect } from './Dropdown'
-import { Cover, FavoriteHeart, Modal, PlatformIcon, tiltCover } from './ui'
+import { searchStore, StorePicker } from './StoreSearch'
+import { Cover, FavoriteHeart, Modal, tiltCover } from './ui'
 import './game-dialog.css'
 import './review.css'
 
-type Result = Wish & {appId: number}
-const localGames: Result[] = [...catalog, ...upcoming]
+const localGames: (Wish & {appId: number})[] = [...catalog, ...upcoming]
 
 type SearchProps = {
   games: Game[]
@@ -30,17 +30,19 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
   bookmark: (wish: Wish) => ReactNode
 }) {
   const [text, setText] = useState('')
-  const [results, setResults] = useState<Result[]>([])
+  const [store, setStore] = useState<Source>('Steam')
+  const [results, setResults] = useState<Wish[]>([])
   const [shown, setShown] = useState(50)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const term = text.trim().toLowerCase()
-  const matches = localGames.filter(game => term ? matchesTitle(game.title, term) : !hidden.includes(game.appId))
+  const matches = store === 'PSN' ? [] : localGames.filter(game => term ? matchesTitle(game.title, term) : !hidden.includes(game.appId))
   const candidates = [...matches, ...results.filter(result => !matches.some(match => match.appId === result.appId))]
   const matching = lookup(candidates)
   const library = games.filter(game => (term && matchesTitle(game.title, term)) || matching(game))
   const owned = lookup(library)
-  const available = candidates.filter(entry => !owned(entry))
+  const inStore = store === 'PSN' ? lookup(library.filter(game => game.platform === store)) : owned
+  const available = candidates.filter(entry => !inStore(entry))
   const entries = term && !results.length
     ? [...library, ...available]
     : [...available, ...library.filter(game => term || !game.hidden)]
@@ -54,7 +56,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
 
   function addCopy(game: Game) {
     const used = new Set(games.filter(item => sameGame(item, game)).map(item => item.platform))
-    const platform = platforms.find(option => !used.has(option))
+    const platform = used.has(store) ? platforms.find(option => !used.has(option)) : store
     if (!platform) return setMessage('You already have this game on every platform.')
     const {title, cover, hours, genre} = game
     select(newGame({title, cover, hours: hours ?? undefined, genre}, platform))
@@ -68,15 +70,19 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
     finally { setBusy(false) }
   }
 
-  async function search(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!term || busy) return
+  async function search(platform: Source) {
+    if (busy) return
+    if (platform !== store) {
+      setStore(platform)
+      changeQuery(text)
+    }
+    if (!term) return
     setBusy(true)
     setMessage('')
     try {
-      const data = await api<{games: Result[]}>('/api/search?q=' + encodeURIComponent(term))
-      setResults(data.games.map(result => localGames.find(entry => entry.appId === result.appId) ?? result))
-      if (!data.games.length) setMessage('No results from Steam.')
+      const games = await searchStore(term, platform)
+      setResults(games.map(result => localGames.find(entry => entry.appId === result.appId) ?? result))
+      if (!games.length) setMessage('No results from ' + platform + '.')
     } catch (error) {
       setMessage((error as Error).message)
     } finally {
@@ -86,8 +92,11 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
 
   return (
     <div className="stack game-search">
-      <h2 id="dialog-title">Add a game</h2>
-      <form className="game-lookup" role="search" onSubmit={search}>
+      <div className="row search-heading">
+        <h2 id="dialog-title">Add a game</h2>
+        <StorePicker value={store} onChange={search} disabled={busy}/>
+      </div>
+      <form className="game-lookup" role="search" onSubmit={event => { event.preventDefault(); void search(store) }}>
         <div className="search">
           <Search size={16}/>
           <input aria-label="Game title" placeholder="Game title" maxLength={100} autoFocus
@@ -98,12 +107,12 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
           }}><X size={16}/></button>}
         </div>
         <button className="btn" disabled={busy || !term}>
-          <PlatformIcon platform="Steam"/>{busy ? 'Searching…' : 'Search Steam'}
+          {busy ? 'Searching…' : 'Search ' + store}
         </button>
       </form>
-      <div className="results" key={term}>
+      <div className="results" key={store + term}>
         {message && <p className="muted" role="status">{message}</p>}
-        {!message && !entries.length && <p className="muted">Search Steam or add a game manually.</p>}
+        {!busy && !message && !entries.length && <p className="muted">Search {store === 'PSN' ? 'PlayStation Store' : 'Steam'} or add a game manually.</p>}
         {entries.slice(0, shown).map(entry => 'id' in entry ? (
           <div className="search-game" key={entry.id}>
             <button disabled={busy} onClick={() => open(entry)}
@@ -116,14 +125,14 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
               aria-label={'Add ' + entry.title + ' on another platform'} onClick={() => addCopy(entry)}><Plus size={18}/></button>
           </div>
         ) : (
-          <div className="search-game" key={entry.appId}>
+          <div className="search-game" key={entry.appId ?? entry.title}>
             <button aria-label={'Add ' + entry.title} disabled={busy}
-              onClick={() => select({...newGame(entry), appId: entry.appId, release: entry.release})}>
+              onClick={() => select({...newGame(entry, store), appId: entry.appId, release: entry.release})}>
               <span className="mini"><Cover game={entry}/></span>
-              <span>{entry.title}{entry.genre && <span className="muted">{entry.genre}</span>}</span>
+              <span>{entry.title}{(entry.genre || entry.platform) && <span className="muted">{entry.genre || entry.platform}</span>}</span>
               <Plus size={17}/>
             </button>
-            {bookmark(entry)}
+            {!owned(entry) && bookmark(entry)}
           </div>
         ))}
         {entries.length > shown && <button className="link" onClick={() => setShown(shown + 50)}>Show more games</button>}
@@ -132,7 +141,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
         {hiddenGames.length > 0 && <button className="row link" onClick={showHidden}>
           <EyeOff size={16}/>Hidden games ({hiddenGames.length})
         </button>}
-        <button className="btn" onClick={() => select(newGame({ title: text.trim() }))}>
+        <button className="btn" onClick={() => select(newGame({ title: text.trim() }, store))}>
           <PencilLine size={16}/>Add manually
         </button>
       </div>
@@ -273,8 +282,8 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
     }
   }
 
-  function bookmark({title, cover, appId, genre, release}: Wish) {
-    const wish = {title: title.trim(), cover, appId, genre, release}
+  function bookmark({title, cover, appId, platform, genre, release}: Wish) {
+    const wish = {title: title.trim(), cover, appId, platform, genre, release}
     if (!wish.title) return null
     const saved = savedWish?.(wish)
     const label = saved ? 'Remove from wishlist' : 'Add to wishlist'
@@ -509,7 +518,7 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
             })}><ArrowLeft size={16}/>Back</button>
           )}
           <div className="row push editor-toggles">
-            {!game && !copies.length && bookmark(localGames.find(entry => sameGame(entry, draft)) ?? draft)}
+            {!game && !copies.length && bookmark(draft.platform === 'PSN' ? draft : localGames.find(entry => sameGame(entry, draft)) ?? draft)}
             <button type="button" aria-label="Favorite" title="Favorite" className="icon-btn"
               aria-pressed={current.favorite} disabled={busy} onClick={() => quickEdit({favorite: !current.favorite})}>
               <FavoriteHeart active={current.favorite} size={19}/>
