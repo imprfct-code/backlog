@@ -1,20 +1,24 @@
 import * as motion from 'motion/react-m'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
-  Plus, Search, SlidersHorizontal, SquareCheck, X,
+  ListPlus, Plus, Search, SlidersHorizontal, SquareCheck, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
 import type { LibraryQuery } from './navigation'
 import { ActiveMark, Cover, FavoriteHeart, GameStatus, PlatformIcon, tiltCover } from './ui'
 import { Board } from './Board'
+import { ListBar, ListsButton } from './ListBar'
+import { listDataNotice, matchesTag, tagOptions } from './listGames'
+import type { Lists } from './useLists'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import './library.css'
 
 type Choice = Status | 'auto'
 type Props = {
   query: LibraryQuery
+  lists: Lists
   games: Game[]
   importGames: () => void
   times: Record<string, GameTimes>
@@ -35,20 +39,24 @@ const sortOptions = [
   {value: 'remaining', label: 'Least time left'},
   {value: 'last-played', label: 'Last played'},
 ]
+const listSortOptions = [{value: '', label: 'List order'}, {value: 'recent', label: 'Recently added'}, ...sortOptions.slice(1)]
 
 const timeOptions = [
   {value: '', label: 'Any duration'},
   ...[2, 5, 10, 20, 40].map(hours => ({value: String(hours), label: 'Up to ' + hours + 'h left'})),
 ]
 
-export function Library({ query, games, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames }: Props) {
+export default function Library({ query, games, lists, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames }: Props) {
   const {params, update} = query
+  const active = lists.active
+  const source = active?.games ?? games
   const scope = statuses.find(status => status.toLowerCase() === params.get('status')?.toLowerCase()) ?? 'All'
   const favorites = params.get('favorites') === '1'
   const platform = platforms.find(name => name.toLowerCase() === params.get('platform')?.toLowerCase()) ?? ''
   const genre = params.get('genre') ?? ''
   const left = timeOptions.find(option => option.value === params.get('left'))?.value ?? ''
-  const order = sortOptions.find(option => option.value === params.get('sort')) ?? sortOptions[0]
+  const orders = active && !active.list.rules ? listSortOptions : sortOptions
+  const order = orders.find(option => option.value === params.get('sort')) ?? orders[0]
   const search = params.get('q') ?? ''
   const board = params.get('view') === 'board'
   const [shown, setShown] = useState(120)
@@ -59,20 +67,27 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
   const searchField = useRef<HTMLInputElement>(null)
   const selectButton = useRef<HTMLButtonElement>(null)
   const remaining = (game: Game) => timeLeft(game, times[game.title]) ?? Infinity
-  const platformChoices = new Set(games.map(game => game.platform))
+  const platformChoices = new Set(source.map(game => game.platform))
   if (platform) platformChoices.add(platform)
-  const genres = [...new Set([genre, ...games.map(game => game.genre)].filter(Boolean))].sort()
-  const matches = games.filter(game => (!favorites || game.favorite) &&
+  const {tags} = lists.library
+  const genres = useMemo(() => {
+    const options = tagOptions({games: source, tags})
+    if (genre && !options.includes(genre)) options.push(genre)
+    return [{value: '', label: 'All genres & tags'}, ...options.map(value => ({value, label: value}))]
+  }, [source, tags, genre])
+  const matchTag = genre && matchesTag(genre, tags)
+  const matches = source.filter(game => (!favorites || game.favorite) &&
     (!platform || platform === game.platform) &&
-    (!genre || genre === game.genre) &&
+    (!matchTag || matchTag(game)) &&
     (!left || remaining(game) <= Number(left) * 60) &&
     matchesTitle(game.title, search))
   const visible = matches.filter(game => scope === 'All' || scope === game.status)
   const scopes = ['All', ...statuses].map(value => ({
-    value, label: value === 'All' ? 'All games' : value,
+    value, label: value === 'All' ? 'All statuses' : value,
     hint: String(value === 'All' ? matches.length : matches.filter(game => game.status === value).length),
   }))
   const storyTime = (game: Game) => game.status === 'Continuous' ? undefined : gameEstimate(game, times[game.title])?.minutes
+  if (order.value === 'recent') visible.sort((a,b) => b.createdAt - a.createdAt)
   if (order.value === 'title') visible.sort((a,b) => a.title.localeCompare(b.title))
   if (order.value === 'playtime') visible.sort((a,b) => b.minutes - a.minutes)
   if (order.value === 'shortest') visible.sort((a,b) => (storyTime(a) ?? Infinity) - (storyTime(b) ?? Infinity))
@@ -91,6 +106,11 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
     setSelection(null)
     selectButton.current?.focus({preventScroll: true})
   }, [])
+
+  useEffect(() => {
+    setSelection(null)
+    setShown(120)
+  }, [active?.list.id])
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -183,6 +203,8 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
             onChange={value => change([game.id], value as Choice)}>
             <GameStatus status={game.status}/>
           </StatusSelect>}
+        {!selection && !board && <button className="game-lists icon-btn" title="Add to list" aria-label={'Lists for ' + game.title}
+          onClick={() => lists.open({type: 'assign', games: [game]})}><ListPlus size={17}/></button>}
         {!selection && <button className="favorite" aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
           onClick={() => toggleFavorite(game)}>
           <FavoriteHeart active={game.favorite}/>
@@ -195,13 +217,21 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
 
   const items = visible.slice(0, shown)
   const activeFilters = [platform, genre, left].filter(Boolean).length
+  const dataNotice = listDataNotice(active?.list.rules, lists.library)
+  const rules = (activeFilters || favorites || search.trim() || scope !== 'All') ? {
+    title: search.trim() || undefined, tag: genre || undefined, platform: platform || undefined,
+    status: scope === 'All' ? undefined : scope, favorites: favorites || undefined, hoursLeft: Number(left) || undefined,
+  } : undefined
   return (
     <section className="collection">
       <div className="library-controls">
         <div className="collection-top">
-          <h2>Library <span aria-live="polite">
-            {visible.length}{visible.length !== games.length && <span> / {games.length}</span>}
-          </span></h2>
+          <div className="library-heading">
+            <h2>Library <span aria-live="polite">
+              {visible.length}{visible.length !== source.length && <span> / {source.length}</span>}
+            </span></h2>
+            <ListsButton lists={lists}/>
+          </div>
           <div className="library-search">
             <form className="search" role="search" onSubmit={event => {
               event.preventDefault()
@@ -215,7 +245,7 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
               {search ? <button type="button" aria-label="Clear search" onClick={() => {update({q: ''}); searchField.current?.focus()}}>
                 <X size={16}/></button> : <kbd>{navigator.userAgent.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>}
             </form>
-            <Dropdown className="sort-games" label="Sort games" options={sortOptions} value={order.value} onChange={sort => update({sort})}>
+            <Dropdown className="sort-games" label="Sort games" options={orders} value={order.value} onChange={sort => update({sort})}>
               <ArrowDownWideNarrow size={17}/><span>{order.label}</span>
             </Dropdown>
             <button className="tool filters" aria-label="Filters" title="Filters" aria-expanded={filters}
@@ -224,11 +254,11 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
           <button className="tool import" aria-label="Import" title="Import games" onClick={importGames}><CloudDownload size={18}/>Import</button>
           <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
         </div>
+        <ListBar lists={lists} visible={visible} filters={rules}/>
         <div className="filter-slot" inert={!filters} aria-hidden={!filters}>
           <div className="library-filters">
             <PlatformSelect label="Platform" value={platform} choices={[...platformChoices].sort()} onChange={platform => update({platform})}/>
-            <Dropdown label="Genre" value={genre} onChange={genre => update({genre})}
-              options={[{value: '', label: 'All genres'}, ...genres.map(value => ({value, label: value}))]}/>
+            <Dropdown label="Genre or tag" value={genre} onChange={genre => update({genre})} options={genres}/>
             <Dropdown label="Time left" value={left} options={timeOptions} onChange={left => update({left})}/>
             <div className="filter-actions">
               <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: '', left: ''})}>Reset</button>
@@ -267,18 +297,28 @@ export function Library({ query, games, times, add, edit, hide, hiddenCount, sho
           </button>
           <StatusSelect label="Set status for selected games" disabled={!selectedGames.length || busy} value=""
             onChange={value => change(selectedGames.map(game => game.id), value as Choice)}>Set status</StatusSelect>
-          <button className="btn" aria-label="Hide selected games" disabled={!selectedGames.length || busy}
+          <button className="btn bulk-lists" aria-label="Add to list" disabled={!selectedGames.length || busy}
+            onClick={() => lists.open({type: 'assign', games: selectedGames, done: cancelSelection})}>
+            <ListPlus size={16}/>Add to list
+          </button>
+          <button className="btn bulk-hide" aria-label="Hide selected games" disabled={!selectedGames.length || busy}
             onClick={() => apply(() => hide(selectedGames))}>
-            <EyeOff size={15}/>Hide
+            <EyeOff size={15}/><span>Hide</span>
           </button>
           <button className="icon-btn" aria-label="Cancel selection" title="Cancel selection"
             onClick={cancelSelection}><X size={16}/></button>
         </div>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {!visible.length && (
+      {dataNotice && <p className="muted list-notice" role="status">{dataNotice}</p>}
+      {!visible.length && !dataNotice && (
         <div className="empty stack">
-          {games.length ? <><h3>No matching games</h3><button className="link" onClick={() => {
+          {active && !source.length ? <>
+            <h3>{active.list.rules ? 'No games match this list' : 'No games in this list yet'}</h3>
+            <button className="link" onClick={() => lists.open({type: 'edit', list: active.list, chooseGames: !active.list.rules})}>
+              {active.list.rules ? 'Edit rules' : 'Add games to this list'}
+            </button>
+          </> : games.length ? <><h3>No matching games</h3><button className="link" onClick={() => {
             update({q: '', platform: '', genre: '', left: '', status: '', favorites: ''})
           }}>Clear filters</button></> :
             hiddenCount ? <><h3>All your games are hidden</h3>

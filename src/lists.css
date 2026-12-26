@@ -1,0 +1,74 @@
+.library-heading, .list-bar, .list-pins, .list-pins button, .list-covers, .list-progress {
+  display: flex;
+  align-items: center;
+}
+.library-heading { gap: 12px; }
+.library-heading .tool.lists-button { background: var(--panel); border: 1px solid #32293a; }
+.lists-button svg:last-child { color: var(--muted); }
+.list-bar { gap: 6px; padding: 4px 0; }
+.list-pins {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 5px;
+}
+.list-pins button {
+  flex: none;
+  gap: 9px;
+  max-width: 100%;
+  min-height: 42px;
+  border-radius: 9px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 560;
+  color: #d7cddd;
+  transition: color .15s, background-color .15s;
+}
+.list-name { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-pins small { font-size: 12px; font-weight: 450; color: var(--muted); font-variant-numeric: tabular-nums; }
+.list-pins button:is(:hover,:focus-visible) { background: #241c2c; color: var(--ink); }
+.list-pins button.clear-list-filters { color: var(--muted); padding-left: 0; }
+.list-pins [aria-pressed=true], .list-pins [aria-pressed=true]:hover {
+  background: #35222d;
+  box-shadow: inset 0 0 0 1px #68404a;
+  color: var(--rose);
+}
+.list-pins [aria-pressed=true] small, .collection .list-bar .save-list { color: var(--rose); }
+.list-covers { flex: none; isolation: isolate; padding-right: 2px; }
+.list-covers .mini { width: 19px; border-radius: 3px; box-shadow: 0 0 0 1.5px #1d1522; }
+.list-covers .mini + .mini { margin-left: -11px; rotate: 5deg; z-index: -1; }
+.list-covers .mini:nth-child(3) { rotate: 10deg; z-index: -2; }
+.list-covers .placeholder svg { width: 13px; }
+.list-progress { gap: 9px; font-size: 12px; color: #cbbfd4; font-variant-numeric: tabular-nums; }
+.list-progress progress { width: 75px; height: 5px; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: #352c3d; }
+.list-progress progress::-webkit-progress-bar { background: #352c3d; }
+.list-progress progress::-webkit-progress-value { background: var(--rose); }
+.list-progress progress::-moz-progress-bar { background: var(--rose); }
+.list-bar .tool { flex: none; }
+.list-notice { margin: 0 0 16px; }
+@container (max-width: 900px) {
+  .library-heading { gap: 7px; }
+  .list-bar .tool span { display: none; }
+  .collection .list-bar .tool { min-width: 40px; min-height: 40px; }
+  .list-pins button { padding: 4px 9px; }
+}
+@container (max-width: 540px) {
+  .list-bar { gap: 2px; padding: 7px 0 0; }
+  .list-pins { gap: 2px; }
+  .list-bar[data-active=true] .list-pins { overflow: hidden; }
+  .list-bar[data-active=true] .list-pins .all-games { padding-inline: 8px; }
+  .list-bar[data-active=true] .list-pins small,
+  .list-bar[data-active=true] .list-pins .all-games span,
+  .list-bar[data-active=true] .list-pins button:not(.all-games)[aria-pressed=false] { display: none; }
+  .list-bar[data-active=true] .list-pins button[aria-pressed=true] { flex-shrink: 1; }
+  .list-progress { padding-inline: 6px; display: grid; gap: 5px; font-size: 11px; text-align: center; }
+  .list-progress progress { width: 100%; }
+  .collection .lists-button { min-height: 36px; }
+}
+@container (max-width: 370px) {
+  .lists-button svg:last-child, .list-bar[data-active=true] .list-covers { display: none; }
+  .list-pins button { gap: 6px; padding-inline: 7px; }
+  .list-pins button > .lucide-wand-sparkles { display: none; }
+}

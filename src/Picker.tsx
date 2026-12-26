@@ -1,8 +1,9 @@
-import { useContext, useLayoutEffect, useState } from 'react'
+import { useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, useReducedMotion } from 'motion/react'
 import * as motion from 'motion/react-m'
 import { ChevronDown, Dices, Minus, Pin, Play, Plus, RefreshCcw, Route, SlidersHorizontal } from 'lucide-react'
 import type { Game, GameTimes, PlayPlan } from '../shared'
+import type { ListView } from './listGames'
 import { Deadline } from './Deadline'
 import { buildSteps, localDate } from './plan'
 import { goals, PlanSteps, strategies, TimeSource } from './PlayPlan'
@@ -95,7 +96,19 @@ function PickDeck({hand, from, reroll}: {hand: Hand, from: number, reroll?: (dir
   )
 }
 
-export default function Picker({games, timed, times, retryTimes, start, edit, add, plan, pin}: Props) {
+export default function Picker({lists, initialList, ...props}: Props & {lists: ListView[], initialList?: string}) {
+  const [id, setId] = useState(initialList ?? '')
+  const active = lists.find(view => view.list.id === id)
+  const options = [{value: '', label: 'All games'}, ...lists.map(({list}) => ({value: list.id, label: list.name}))]
+  const source = lists.length ? <Dropdown label="Pick from list" className="pick-source"
+    value={id} onChange={setId} options={options}/> : null
+  const loading = props.times === undefined && (active?.list.rules?.tag || active?.list.rules?.hoursLeft)
+  if (loading) return <div className="stack"><h2 id="dialog-title">Loading list…</h2>{source}</div>
+  return <PickGames key={id} {...props} games={active?.games ?? props.games} source={source} scoped={!!active}/>
+}
+
+function PickGames({games, timed, times, retryTimes, start, edit, add, plan, pin, source, scoped}:
+  Props & {source: ReactNode, scoped: boolean}) {
   const dialog = useContext(DialogContainer)
   const [hand, setHand] = useState<Hand>(() => ({
     cards: timed ? [] : shuffle(games.filter(game => game.status === 'Backlog')), turn: 0, direction: -1,
@@ -190,7 +203,8 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
   }
 
   function timeResults() {
-    if (!playable.length) return <button className="link" onClick={add}>Add a game to your backlog</button>
+    if (!playable.length) return scoped ? <p className="muted">This list has no backlog or in-progress games. Try another list.</p>
+      : <button className="link" onClick={add}>Add a game to your backlog</button>
     if (!pool.length) return <button className="link" onClick={() => setIncludeStarted(true)}>Include games in progress</button>
     if (times === undefined) return <p role="status" className="muted">Loading HowLongToBeat estimates…</p>
     if (invalid) return <p className="muted" role="alert">Enter between one minute and 10,000 hours.</p>
@@ -267,6 +281,7 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
         <h2 id="dialog-title">Pick by time</h2>
         <div className="timed-content">
           <div className="time-controls">
+            {source}
             <div className="pick-mode" role="group" aria-label="Pick mode">
               <button aria-pressed={planning} onClick={() => setPlanning(true)}>
                 {planning && <ActiveMark group="pick-mode"/>}<Route size={16}/>Plan a route
@@ -339,9 +354,12 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
 
   if (!pick) return (
     <div className="stack">
-      <h2 id="dialog-title">Your backlog is empty</h2>
-      <p className="muted">Add a game with the Backlog status to get a random pick.</p>
-      <button className="btn primary" onClick={add}>Add game</button>
+      <h2 id="dialog-title">{scoped ? 'No backlog games in this list' : 'Your backlog is empty'}</h2>
+      {source}
+      {scoped ? <p className="muted">Choose another list or move a game to Backlog.</p> : <>
+        <p className="muted">Add a game with the Backlog status to get a random pick.</p>
+        <button className="btn primary" onClick={add}>Add game</button>
+      </>}
     </div>
   )
 
@@ -349,6 +367,7 @@ export default function Picker({games, timed, times, retryTimes, start, edit, ad
   return (
     <div className="stack pick-result">
       <h2 id="dialog-title">{timed ? 'Fits your time' : 'Your random pick'}</h2>
+      {source}
       <div className="pick">
         <PickDeck hand={hand} from={from} reroll={hand.cards.length > 1 && !busy ? reroll : undefined}/>
         <div className="pick-info" aria-live="polite" aria-atomic="true">

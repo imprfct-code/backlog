@@ -12,7 +12,7 @@ const routes: Record<Page, string> = {
   Statistics: '/statistics',
 }
 
-type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide' | 'left'
+type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide' | 'left' | 'list'
 export type LibraryQuery = {
   params: URLSearchParams
   update: (changes: Partial<Record<LibraryKey, string>>) => void

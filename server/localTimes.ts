@@ -2,8 +2,8 @@ import { readFile, rename, writeFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { parse } from 'csv-parse'
 import type { GameTimes } from '../shared.ts'
-import { recentTimes } from './recentTimes.ts'
-import { normalizeTitle, type TimeIndex } from './times.ts'
+import { recentTimes, type RecentCatalog } from './recentTimes.ts'
+import { normalizeTitle, type TimeData, type TimeIndex } from './times.ts'
 
 const dataset = 'https://raw.githubusercontent.com/johagan94/hltb-dataset-plugin/main/dataset/hltb_dataset.csv'
 const cache = 'data/hltb-2026-03-27.json'
@@ -53,8 +53,8 @@ export async function fetchTitles(): Promise<Titles> {
   return index
 }
 
-export function indexTimes(titles: Titles | undefined, recent: Map<string, GameTimes> | undefined) {
-  if (!titles?.size && !recent?.size) return undefined
+export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | undefined) {
+  if (!titles?.size && !recent) return undefined
 
   const index: TimeIndex = Object.create(null)
   const byId = new Map<number, GameTimes>()
@@ -67,7 +67,7 @@ export function indexTimes(titles: Titles | undefined, recent: Map<string, GameT
       index[dated] = dated in index ? null : times
     }
   }
-  for (const [key, fresh] of recent ?? []) {
+  for (const [key, fresh] of Object.entries(recent?.times ?? {})) {
     const previous = byId.get(fresh.id)
     index[key] = previous ? {
       id: fresh.id,
@@ -76,11 +76,11 @@ export function indexTimes(titles: Titles | undefined, recent: Map<string, GameT
       complete: fresh.complete ?? previous.complete,
     } : fresh
   }
-  return index
+  return { times: index, tags: recent?.tags }
 }
 
 let loading: Promise<Titles | undefined> | undefined
-let cached: { titles?: Titles; recent?: Map<string, GameTimes>; index?: TimeIndex } | undefined
+let cached: { titles?: Titles; recent?: RecentCatalog; index?: TimeData } | undefined
 
 export async function loadLocalTimes() {
   loading ??= loadTitles().catch(() => {

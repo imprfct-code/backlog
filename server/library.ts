@@ -8,6 +8,7 @@ import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
 import { requireUser } from './auth.ts'
 import { avatarFor } from './avatars.ts'
+import { appendGame, readLists, removeFromLists } from './lists.ts'
 import { readPlan, removeFromPlan } from './plan.ts'
 import { fetchPsn, parsePsn, psnMatches } from './psn.ts'
 import { fetchSteam, parseSteam } from './steam.ts'
@@ -34,6 +35,7 @@ const gameInput = z.strictObject({
   review: reviewInput.nullish(),
   favorite: z.boolean(),
 })
+const createGame = gameInput.extend({listId: z.uuid().optional()})
 const gamePatch = gameInput.partial().extend({
   addMinutes: z.int().min(1).max(100_000_000).optional(),
 }).refine(data => data.addMinutes === undefined || data.minutes === undefined)
@@ -193,33 +195,33 @@ export function registerLibrary(app: Express, db: Database) {
     const games = list(userId)
     const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
     const tier = db.prepare('SELECT share_id FROM tier_shares WHERE user_id = ?').get(userId)
-    res.json({ games, hidden, plan: readPlan(db, userId, games), shareId: tier?.share_id ?? null })
+    res.json({ games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games), shareId: tier?.share_id ?? null })
   })
 
   app.post('/api/games', requireUser, (req, res) => {
-    const { data } = gameInput.safeParse(req.body)
+    const { data } = createGame.safeParse(req.body)
     if (!data) {
       res.status(400).json({ error: 'Check the game details and try again.' })
       return
     }
     const userId = res.locals.user.id
+    const {listId, ...details} = data
     const game = resolveStatus({
-      ...data,
+      ...details,
       review: updateReview(data.review),
       statusMode: data.statusMode ?? 'manual',
       id: randomUUID(),
       createdAt: Date.now(),
     })
-    const duplicate = db.transaction(() => {
+    const result = db.transaction(() => {
       const error = duplicateMessage(userId, game)
-      if (error) return error
+      if (error) return {error}
+      const lists = listId ? appendGame(db, userId, listId, game.id) : undefined
+      if (listId && !lists) return {error: 'Choose another list or add the game without a list.'}
       save(userId, game)
+      return {game, lists}
     })
-    if (duplicate) {
-      res.status(409).json({ error: duplicate })
-      return
-    }
-    res.status(201).json({ game })
+    res.status('error' in result ? 409 : 201).json(result)
   })
 
   app.post('/api/games/status', requireUser, (req, res) => {
@@ -307,6 +309,7 @@ export function registerLibrary(app: Express, db: Database) {
       remove.run(userId, game.id)
     }
     removeFromTiers(db, userId, ids)
+    removeFromLists(db, userId, ids)
     removeFromPlan(db, userId, ids)
     db.prepare('DELETE FROM avatars WHERE user_id = ? AND game_id IN (SELECT value FROM json_each(?))')
       .run(userId, JSON.stringify([...ids]))

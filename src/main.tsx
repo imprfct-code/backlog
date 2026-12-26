@@ -5,18 +5,19 @@ import { X } from 'lucide-react'
 import { MobileMenu, MobileNav, TopBar } from './TopBar'
 import { useBackground } from './Background'
 import { useWishlist } from './useWishlist'
+import { useLists } from './useLists'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
 import { applyGameChanges, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type User } from '../shared'
 import { api } from './api'
 import { catalog, catalogId } from '../catalog'
+import type { GameList } from '../lists'
 import { sameGame } from '../wishlist'
 import { guestGames, guestKey, newGame } from './games'
 import { Modal } from './ui'
 import { clearGuestRankings, PublicTierList, TierList } from './TierList'
 import { Feed } from './Feed'
-import { Library } from './Library'
 import { nextPlannedGame, PinnedPlan, PlanBar } from './PlayPlan'
 import type { Source } from './Connections'
 import '@fontsource-variable/onest'
@@ -24,12 +25,15 @@ import './style.css'
 import './mobile.css'
 
 type Session = {user: User | null}
-type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null}
+type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null, lists: GameList[]}
+type GameMetadata = {times: Record<string, GameTimes>, tags?: Record<string, string[]>}
 const guestPlanKey = 'backlog.guest.plan'
 const AccountDialog = lazy(() => import('./AccountDialog'))
 const ImportDialog = lazy(() => import('./ImportDialog'))
 const HiddenGames = lazy(() => import('./HiddenGames'))
 const GameDialog = lazy(() => import('./GameDialog'))
+const ListDialog = lazy(() => import('./ListDialog'))
+const Library = lazy(() => import('./Library'))
 const Picker = lazy(() => import('./Picker'))
 const Statistics = lazy(() => import('./Statistics'))
 const Wishlist = lazy(() => import('./Wishlist'))
@@ -40,7 +44,7 @@ function storeGuestPlan(plan: PlayPlan | null) {
 }
 
 function useTimes(games: Game[]) {
-  const [times, setTimes] = useState<Record<string, GameTimes> | null>()
+  const [data, setData] = useState<GameMetadata | null>()
   const [attempt, setAttempt] = useState(0)
   const payload = useMemo(() => {
     const titles = [...new Set([...games, ...catalog].map(game => game.title))].slice(0, 20_000)
@@ -50,13 +54,16 @@ function useTimes(games: Game[]) {
   }, [games])
   useEffect(() => {
     let active = true
-    setTimes(undefined)
-    api<{times: Record<string, GameTimes>}>('/api/times', 'POST', JSON.parse(payload))
-      .then(result => { if (active) setTimes(result.times) })
-      .catch(() => { if (active) setTimes(null) })
+    setData(undefined)
+    api<GameMetadata>('/api/times', 'POST', JSON.parse(payload))
+      .then(result => {
+        if (result.tags) Object.setPrototypeOf(result.tags, null)
+        if (active) setData(result)
+      })
+      .catch(() => { if (active) setData(null) })
     return () => { active = false }
   }, [payload, attempt])
-  return {times, retryTimes: () => setAttempt(value => value + 1)}
+  return {times: data && data.times, tags: data?.tags, retryTimes: () => setAttempt(value => value + 1)}
 }
 
 function App() {
@@ -87,18 +94,21 @@ function App() {
   const [notice, setNotice] = useState<string | {text: string, undo: Game[]}>('')
   const [revision, setRevision] = useState(0)
   const [guide, setGuide] = useState(false)
-  const {times, retryTimes} = useTimes(games)
+  const {times, tags, retryTimes} = useTimes(games)
+  const lists = useLists(games, times, tags, libraryQuery, !user)
 
   async function openLibrary(next: Session, reset = false) {
     const request = ++libraryVersion.current
     setSession(undefined)
     const library = next.user ? await api<LibraryData>('/api/games') : {
       games: guestGames(),
+      lists: undefined,
       shareId: null,
       hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
       plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
     }
     if (request !== libraryVersion.current) return
+    lists.load(next.user ? library.lists ?? [] : undefined)
     setPlan(library.plan)
     setGames(library.games)
     setRemovedIds(library.hidden)
@@ -150,11 +160,12 @@ function App() {
     if (copy) throw new Error(copy.hidden ? 'Restore this game from Hidden games first.' : 'This game is already in your library on ' + data.platform + '.')
   }
 
-  async function addGame(data: GameInput) {
+  async function addGame(data: GameInput, listId?: string) {
     checkDuplicate(data)
-    const game = user ? (await api<{game: Game}>('/api/games', 'POST', data)).game
-      : resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
+    const saved = user ? await api<{game: Game, lists?: GameList[]}>('/api/games', 'POST', {...data, listId}) : undefined
+    const game = saved?.game ?? resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
     if (version !== libraryVersion.current) return
+    if (listId) lists.added(listId, game.id, saved?.lists)
     if (game.status === 'Playing') setGuide(false)
     if (user) setGames(current => [game, ...current])
     else replace([game, ...allGames])
@@ -209,11 +220,14 @@ function App() {
       status === 'auto' ? 'Automatic status restored' : games.find(game => game.id === ids[0])?.title + ' moved to ' + status)
   }
 
-  async function save(data: GameInput) {
-    await addGame(data)
+  async function save(data: GameInput, listId?: string) {
+    await addGame(data, listId)
     if (version !== libraryVersion.current) return
     if (page === 'Tier list') open()
-    else showLibrary()
+    else {
+      showLibrary()
+      if (listId) lists.select(listId)
+    }
     setNotice(data.title + ' added')
   }
 
@@ -255,6 +269,7 @@ function App() {
 
   function forgetGames(selected: Game[]) {
     const ids = new Set(selected.map(game => game.id))
+    lists.forget(ids)
     const excluded = new Set(removedIds)
     for (const game of selected) {
       const id = catalogId(game)
@@ -337,9 +352,11 @@ function App() {
           </Suspense> :
           showGuide && !games.length ? <StarterShelf hidden={hidden} add={entry => entry ? open({entry: newGame(entry)}) : add()}
             wishlist={() => navigate('Wishlist')}/> :
-            <Library key={page + revision} query={libraryQuery} games={games} add={add} edit={open} importGames={() => open('import')}
-              hide={hide} showHidden={showHidden} hiddenCount={hiddenGames.length} times={times ?? {}} setStatuses={setStatuses}
-              toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />}
+            <Suspense fallback={<p className="muted">Loading library…</p>}>
+              <Library key={page + revision} query={libraryQuery} games={games} lists={lists} add={add} edit={open} importGames={() => open('import')}
+                hide={hide} showHidden={showHidden} hiddenCount={hiddenGames.length} times={times ?? {}} setStatuses={setStatuses}
+                toggleFavorite={game => update(game, {favorite: !game.favorite}).catch(err => setNotice(err.message))} />
+            </Suspense>}
         {hasSamples && page === 'Library' && <button className="clear-samples" onClick={() => open('samples')}>Clear sample games</button>}
       </main>
       <MobileNav page={page} navigate={navigate} open={open}/>
@@ -371,9 +388,9 @@ function App() {
                 times={times ?? {}} confirmDismiss={confirmDismiss}
                 guest={!user} hidden={hidden} save={save} saved={saved} edit={open} hide={hideGame} update={update} close={open}
                 hiddenGames={hiddenGames} showHidden={showHidden} restore={restore}
-                games={allGames} wishlist={wishes.items} changeWish={wishes.change}/>}
+                games={allGames} lists={lists} wishlist={wishes.items} changeWish={wishes.change}/>}
             {(dialog === 'time' || dialog === 'random') &&
-              <Picker games={games} times={times} retryTimes={retryTimes} timed={dialog === 'time'}
+              <Picker games={games} lists={lists.views} initialList={lists.active?.list.id} times={times} retryTimes={retryTimes} timed={dialog === 'time'}
                 edit={open} add={add} start={startPlaying} plan={plan} pin={savePlan}/>}
           </Suspense>
           {dialog === 'plan' && plan && <PinnedPlan games={games} plan={plan} times={times} edit={open}
@@ -386,13 +403,18 @@ function App() {
             <h2 id="dialog-title">Remove sample games?</h2>
             <p>Your own games will stay. This also removes changes to the samples.</p>
             <button className="btn danger" onClick={() => {
-              clearGuestRankings(new Set(allGames.filter(game => game.id.startsWith('sample-')).map(game => game.id)))
+              const ids = new Set(allGames.filter(game => game.id.startsWith('sample-')).map(game => game.id))
+              clearGuestRankings(ids)
+              lists.forget(ids)
               replace(allGames.filter(game => !game.id.startsWith('sample-')))
               showLibrary()
             }}>Remove samples</button>
           </div>}
         </Modal>
       )}
+      {lists.panel && <Suspense fallback={null}>
+        <ListDialog lists={lists} panel={lists.panel} notify={setNotice}/>
+      </Suspense>}
       {notice && <div role="status" className="toast">
         <span>{typeof notice === 'string' ? notice : notice.text}</span>
         {typeof notice !== 'string' && <button className="link" onClick={() => {

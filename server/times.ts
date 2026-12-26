@@ -10,7 +10,9 @@ const request = z.strictObject({
 })
 
 export type TimeIndex = Record<string, GameTimes | null>
-export type TimeLoader = () => Promise<TimeIndex | undefined>
+export type TagIndex = { names: string[], rows: string[] }
+export type TimeData = { times: TimeIndex, tags?: TagIndex }
+export type TimeLoader = () => Promise<TimeData | undefined>
 
 export function normalizeTitle(title: string) {
   return title.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
@@ -25,13 +27,36 @@ function lookup(index: TimeIndex, title: string, steamId?: string) {
   if (year) return index[normalizeTitle(title.slice(0, year.index)) + ':' + year[1]]
 }
 
+// Keep the full catalog as sorted text. Only expand tags for requested games.
+function lookupTags({ names, rows }: TagIndex, id: string) {
+  const key = id + '\t'
+  let start = 0
+  let end = rows.length
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2)
+    if (rows[mid] < key) start = mid + 1
+    else end = mid
+  }
+  const row = rows[start]
+  if (row?.startsWith(key)) return row.slice(key.length).split(',').map(code => names[Number(code)])
+}
+
 export function assetTimes(assets: { fetch(url: string): Promise<Pick<Response, 'ok' | 'arrayBuffer'>> }): TimeLoader {
-  let loading: Promise<TimeIndex | undefined> | undefined
+  let loading: Promise<TimeData | undefined> | undefined
+  async function read(file: string) {
+    const asset = await assets.fetch('https://assets.local/_times/' + file)
+    if (!asset.ok) throw new Error('Missing catalog data')
+    return gunzipSync(new Uint8Array(await asset.arrayBuffer())).toString()
+  }
+  async function loadTags(): Promise<TagIndex> {
+    const rows = (await read('tags.bin')).split('\n')
+    const names = JSON.parse(rows.shift()!)
+    return { names, rows }
+  }
   async function load() {
-    const asset = await assets.fetch('https://assets.local/_times/index.bin')
-    if (!asset.ok) throw new Error('Missing game times')
-    const bytes = gunzipSync(new Uint8Array(await asset.arrayBuffer()))
-    return Object.setPrototypeOf(JSON.parse(bytes.toString()), null) as TimeIndex
+    const times: TimeIndex = Object.setPrototypeOf(JSON.parse(await read('index.bin')), null)
+    const tags = await loadTags().catch(() => undefined)
+    return { times, tags }
   }
   return () => loading ??= load().catch(() => {
     loading = undefined
@@ -57,10 +82,17 @@ export function registerTimes(app: Express, loadTimes: TimeLoader) {
       return
     }
     const times: Record<string, GameTimes> = Object.create(null)
+    const tags: Record<string, string[]> | undefined = index.tags && Object.create(null)
     for (const title of data.titles) {
-      const result = lookup(index, title, data.steamIds?.[title])
+      const steamId = data.steamIds?.[title]
+      const result = lookup(index.times, title, steamId)
       if (result) times[title] = result
+      if (index.tags && tags) {
+        const steam = steamId && lookupTags(index.tags, 'steam:' + steamId)
+        const labels = steam || lookupTags(index.tags, normalizeTitle(title))
+        if (labels) tags[title] = labels
+      }
     }
-    res.json({ times })
+    res.json({ times, tags })
   })
 }

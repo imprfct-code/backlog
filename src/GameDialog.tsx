@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import {
-  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, EyeOff, Globe, Infinity as InfinityIcon, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy, X,
+  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, EyeOff, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy, X,
 } from 'lucide-react'
 import { catalog } from '../catalog'
 import { platforms, type Game, type GameChanges, type GameInput, type GameTimes } from '../shared'
@@ -8,9 +8,10 @@ import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
 import type { Source } from './Connections'
 import { duration, gameEstimate, matchesTitle, newGame } from './games'
-import { PlatformSelect, StatusSelect } from './Dropdown'
+import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import { searchStore, StorePicker } from './StoreSearch'
 import { Cover, FavoriteHeart, Modal, tiltCover } from './ui'
+import type { Lists } from './useLists'
 import './game-dialog.css'
 import './review.css'
 
@@ -151,6 +152,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
 
 type Props = SearchProps & {
   game?: Game
+  lists: Lists
   wishlist: Wish[]
   changeWish: (wish: Wish, add: boolean) => Promise<void>
   update: (game: Game, changes: GameChanges) => Promise<void>
@@ -159,7 +161,7 @@ type Props = SearchProps & {
   guest: boolean
   initial?: GameInput
   times: Record<string, GameTimes>
-  save: (data: GameInput) => Promise<void>
+  save: (data: GameInput, listId?: string) => Promise<void>
   saved: () => void
   hide: (game: Game, changes?: GameChanges) => Promise<void>
 }
@@ -232,7 +234,7 @@ function changedDetails(game: GameInput, details: ReturnType<typeof readDetails>
   return Object.keys(changes).length ? changes : undefined
 }
 
-export default function GameDialog({game, games, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
+export default function GameDialog({game, games, lists, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
   wishlist, changeWish, hiddenGames, showHidden, restore}: Props) {
   const platformLocked = !!game?.externalId && !game.detached
   const savedWish = useMemo(() => game ? null : lookup(wishlist), [wishlist, game])
@@ -243,6 +245,8 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
   const [edits, setEdits] = useState<Partial<GameInput>>()
   const [session, setSession] = useState<number>()
   const [reviewDirty, setReviewDirty] = useState(false)
+  const [listId, setListId] = useState(lists.active && !lists.active.list.rules ? lists.active.list.id : '')
+  const manual = lists.views.filter(view => !view.list.rules)
   const [discard, setDiscard] = useState<() => void>()
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Partial<GameInput>>()
@@ -352,7 +356,7 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
       status: current.status,
       statusMode: current.statusMode,
       favorite: current.favorite,
-    }))
+    }, listId || undefined))
   }
 
   const reviewLabel = game?.review ? 'Edit review' : 'Write review'
@@ -448,6 +452,10 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
               onChange={platform => quickEdit({platform: platform as Game['platform']})}/>
           </div>
         </div>
+        {!game && manual.length > 0 && <div className="field">Add to list
+          <Dropdown label="Add to list" value={listId} onChange={setListId}
+            options={[{value: '', label: 'No list'}, ...manual.map(({list}) => ({value: list.id, label: list.name}))]}/>
+        </div>}
         {duplicate && <p className="muted" role="status">
           {duplicate.hidden ? 'This game is hidden on ' : 'You already have this game on '}{duplicate.platform}.{' '}
           <button type="button" className="link" disabled={busy}
@@ -518,6 +526,8 @@ export default function GameDialog({game, games, guest, hidden, initial, times, 
             })}><ArrowLeft size={16}/>Back</button>
           )}
           <div className="row push editor-toggles">
+            {game && <button type="button" className="icon-btn" title="Manage lists" aria-label="Manage lists"
+              disabled={busy} onClick={() => lists.open({type: 'assign', games: [game]})}><ListPlus size={19}/></button>}
             {!game && !copies.length && bookmark(draft.platform === 'PSN' ? draft : localGames.find(entry => sameGame(entry, draft)) ?? draft)}
             <button type="button" aria-label="Favorite" title="Favorite" className="icon-btn"
               aria-pressed={current.favorite} disabled={busy} onClick={() => quickEdit({favorite: !current.favorite})}>

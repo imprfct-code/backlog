@@ -4,6 +4,7 @@ import { registerAuth } from './auth.ts'
 import { registerBackground } from './background.ts'
 import { registerWishlist } from './wishlist.ts'
 import { registerLibrary } from './library.ts'
+import { registerLists } from './lists.ts'
 import { registerProfileAvatar } from './profileAvatar.ts'
 import { registerPlan } from './plan.ts'
 import { registerSearch } from './search.ts'
@@ -47,7 +48,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
       },
     },
   }))
-  app.use(['/api/import', '/api/times'], express.json({ limit: '12mb' }))
+  app.use(['/api/import', '/api/times', '/api/lists'], express.json({ limit: '12mb' }))
   app.use(['/api/tiers', '/api/games/status', '/api/games/visibility', '/api/games/delete'], express.json({ limit: '2mb' }))
   app.use('/api/background', express.json({ limit: '3mb' }))
   app.use('/api/avatar', express.json({ limit: '400kb' }))
@@ -55,6 +56,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
 
   registerAuth(app, db)
   registerLibrary(app, db)
+  registerLists(app, db)
   registerWishlist(app, db)
   registerBackground(app, db)
   registerProfileAvatar(app, db)
