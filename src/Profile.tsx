@@ -17,6 +17,7 @@ import { Skeleton } from './Skeleton'
 import type { ImportSettings } from './Connections'
 import { Review } from './Feed'
 import { GameLink } from './GameInfo'
+import { SceneDetails } from './SceneDetails'
 import { Artwork, Links, ShowcaseEditor } from './ProfileTools'
 import { Cover, PlatformIcon, tiltCover } from './ui'
 import './profile.css'
@@ -95,7 +96,8 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
   const choice = draft?.avatarChoice
   const uploadUrl = useImage(choice && 'image' in choice ? choice.image : undefined)
   const custom = media.src(settings.wallpaper) ?? player.bannerUrl
-  const background = settings.banner === 'custom' ? custom : scenes.find(scene => scene.id === settings.banner)?.url
+  const scene = scenes.find(scene => scene.id === settings.banner)
+  const background = settings.banner === 'custom' ? custom : scene?.url
   const avatar = choice === undefined ? user?.avatar : choice === null ? null :
     'gameId' in choice ? games.find(game => game.id === choice.gameId)?.cover :
     'preset' in choice ? '/avatars/' + choice.preset + '.svg' : uploadUrl
@@ -263,6 +265,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
     }}>
     {createPortal(<div className="profile-scene" aria-hidden="true">
       {background && <img src={background} alt="" style={{objectPosition: settings.position + '% ' + settings.position + '%'}}/>}
+      {scene && 'hint' in scene && <SceneDetails key={scene.id} scene={scene.id} position={settings.position}/>}
     </div>, document.body)}
     <div className="profile-toolbar">
       {editing && <span className="layout-hint">Drag the dots to move a block. Pull a corner to resize.</span>}

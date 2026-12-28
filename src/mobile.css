@@ -1,4 +1,5 @@
-.mobile-nav { display: none; }
+.mobile-nav, .play-menu .mobile-more, .sheet-grip { display: none; }
+.sky-header { display: contents; }
 .mobile-menu h2 { margin-bottom: 14px; }
 .mobile-menu button {
   display: flex;
@@ -20,13 +21,32 @@
 
 @media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
   :root {
-    --mobile-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    --mobile-nav-height: calc(62px + env(safe-area-inset-bottom, 0px));
+    --page-gutter: max(4.5vw, env(safe-area-inset-left), env(safe-area-inset-right));
     --sheet-bottom: max(16px, env(safe-area-inset-bottom, 0px));
     scroll-padding-bottom: calc(var(--mobile-nav-height) + 12px);
   }
   #root:has(> .mobile-nav) { padding-bottom: var(--mobile-nav-height); }
-  .topbar { min-height: 62px; padding: 6px 0; margin-bottom: 0; }
-  .topbar nav { display: none; }
+  .sky-header, .spotlight, #root > main:not(.tier-public) {
+    width: calc(100% - 2 * var(--page-gutter));
+    margin-inline: auto;
+  }
+  .sky-header { display: flex; align-items: center; min-height: 58px; }
+  .topbar { display: contents; }
+  .topbar nav, .play-menu button:not(.mobile-more, .account) { display: none; }
+  .topbar .brand { min-height: 44px; margin-right: auto; }
+  .play-menu { order: 1; margin: 0; }
+  .play-menu .account, .play-menu .mobile-more, .sky-header .background-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+  .sky-header .background-trigger { position: static; background: none; box-shadow: none; backdrop-filter: none; }
+  .play-menu .mobile-more svg { width: 22px; height: 22px; color: var(--ink); }
   .sky { padding-top: env(safe-area-inset-top, 0px); }
   .mobile-nav {
     display: grid;
@@ -55,32 +75,75 @@
     font-weight: 520;
   }
   .mobile-nav [aria-current] { color: #ffaca1; }
+  .mobile-nav .mobile-add { display: flex; align-items: center; justify-content: center; }
+  .mobile-nav .mobile-add svg {
+    width: 48px;
+    height: 40px;
+    padding: 8px;
+    border-radius: 14px;
+    background: var(--rose);
+    color: #320f20;
+    stroke-width: 2.2;
+  }
   .mobile-nav svg { width: 24px; height: 24px; stroke-width: 1.7; }
   .mobile-nav .lucide-compass { width: 22px; height: 22px; }
   .mobile-nav [aria-current] svg { stroke-width: 2; fill: #ff9f981f; }
-  body:has(.bulk) .mobile-nav { display: none; }
+  body:has(.bulk, .profile-save) .mobile-nav { display: none; }
   .toast { bottom: calc(var(--mobile-nav-height) + 12px); padding: 6px 12px; min-height: 48px; }
   .toast button { min-height: 40px; min-width: 30px; align-items: center; justify-content: center; }
   dialog[open]:modal {
-    margin: auto auto 0;
+    margin: auto auto var(--keyboard, 0px);
     width: min(100%, 540px);
-    max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+    max-width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(var(--visible-height, 100dvh) - max(12px, env(safe-area-inset-top)));
+    scroll-padding-block: 52px var(--sheet-bottom);
     border-radius: 20px 20px 0 0;
     border-bottom: 0;
     animation-name: sheet-open;
   }
   dialog[open]:has(.time-picker) { width: min(100%, 760px); }
-  dialog .dialog-body { padding: 22px clamp(16px, 5vw, 25px) var(--sheet-bottom); }
-  dialog .close { top: 12px; right: 10px; height: 44px; width: 44px; }
+  dialog .dialog-body { padding: 28px clamp(16px, 5vw, 25px) var(--sheet-bottom); }
+  .dialog-dismiss { position: sticky; top: 0; height: 0; z-index: 3; }
+  .sheet-grip {
+    display: grid;
+    place-items: center;
+    width: 42%;
+    height: 22px;
+    margin-inline: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+  .sheet-grip::before { content: ""; width: 38px; height: 4px; border-radius: 3px; background: #ded4e680; }
+  dialog .close { top: 15px; right: 8px; height: 44px; width: 44px; border-radius: 50%; background: #191520ed; }
+  dialog .close:hover { background: #2f2938; }
+  dialog:has(.editor-actions) { scroll-padding-bottom: calc(72px + var(--sheet-bottom)); }
   dialog h2 { margin-right: 34px; }
-  dialog :is(input, textarea):not([type=checkbox]), .search input { font-size: 16px; }
+  dialog :is(input, textarea):not([type=checkbox]), main .search input { font-size: 16px; }
   dialog .btn { min-height: 44px; }
+  dialog .dropdown, .stats-heading .dropdown { min-height: 44px; }
+  .search button, dialog .icon-btn { min-width: 44px; min-height: 44px; }
+  .store-picker button { min-height: 38px; }
+  .spotlight .feature-actions :is(.btn, .roll, .demo-btn), .charts .link { min-height: 44px; }
+  .spotlight .feature-actions .roll { min-width: 44px; }
+  .hidden-list button, .account-form .row .link, .connection .link { min-height: 44px; }
+  .time-controls :is(.pick-mode button, .presets button, .picker-toggle, .picker-options) { min-height: 40px; }
+  @media (min-width: 540px) and (max-height: 500px) {
+    :root { --mobile-nav-height: calc(48px + env(safe-area-inset-bottom)); }
+    .mobile-nav button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .mobile-nav .mobile-add svg { height: 36px; padding: 6px; }
+    .sky-header { min-height: 48px; }
+    .sky .spotlight { min-height: 0; padding-block: 9px 18px; }
+    .sky .spotlight > .case { width: 92px; }
+    .sky .spotlight .spotlight-text { row-gap: 5px; font-size: 27px; }
+    .playing-picks .mini, .playing-picks:has(.mini) .choose { width: 34px; }
+  }
   @media (pointer: coarse) {
     body:has(main :is(input:not([type="checkbox"]), textarea):focus) .mobile-nav { display: none; }
   }
 }
 @media (min-width: 540px) and (max-height: 460px) {
-  dialog .dialog-body { padding-block: 14px var(--sheet-bottom, 14px); }
+  dialog .dialog-body { padding-block: 21px var(--sheet-bottom, 14px); }
+  .sheet-grip { height: 16px; }
   dialog .close { top: 5px; }
 }
 @keyframes sheet-open { from { opacity: .6; translate: 0 32px; } }

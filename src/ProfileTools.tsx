@@ -43,8 +43,11 @@ export function Artwork({settings, change, upload, custom}: Tools & {upload: (fi
       {custom && <button aria-pressed={settings.banner === 'custom'} onClick={() => change({banner: 'custom'})}>
         <img src={custom} alt=""/><span>Custom</span>
       </button>}
-      {scenes.map(scene => <button key={scene.id} aria-pressed={settings.banner === scene.id} onClick={() => change({banner: scene.id})}>
-        {scene.url && <img src={scene.url} alt=""/>}<span>{scene.name}</span>
+      {scenes.map(scene => <button key={scene.id} aria-pressed={settings.banner === scene.id}
+        onClick={() => {
+          if (settings.banner !== scene.id) change({banner: scene.id, position: 'focus' in scene ? scene.focus : 50})
+        }}>
+        {scene.url && <img src={'/backgrounds/thumbs/' + scene.id + '.webp'} alt=""/>}<span>{scene.name}</span>
       </button>)}
     </div>
     <div className="profile-palette">

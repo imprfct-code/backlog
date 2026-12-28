@@ -42,14 +42,45 @@ export function Modal({children, close, labelledBy = 'dialog-title'}: {children:
     const element = dialog.current!
     element.showModal()
     if (document.activeElement === element.querySelector('.close')) element.focus({preventScroll: true})
-    return () => element.close()
+    const viewport = window.visualViewport
+    function fitKeyboard() {
+      if (!viewport || viewport.scale !== 1) return
+      element.style.setProperty('--visible-height', viewport.height + 'px')
+      element.style.setProperty('--keyboard', Math.max(0, innerHeight - viewport.height - viewport.offsetTop) + 'px')
+    }
+    fitKeyboard()
+    viewport?.addEventListener('resize', fitKeyboard)
+    viewport?.addEventListener('scroll', fitKeyboard)
+    return () => {
+      viewport?.removeEventListener('resize', fitKeyboard)
+      viewport?.removeEventListener('scroll', fitKeyboard)
+      element.close()
+    }
   }, [])
+
+  function pull(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return
+    const grip = event.currentTarget
+    const sheet = dialog.current!
+    const start = event.clientY
+    grip.setPointerCapture(event.pointerId)
+    grip.onpointermove = e => { sheet.style.translate = '0 ' + Math.max(0, e.clientY - start) + 'px' }
+    grip.onpointerup = e => { if (e.clientY - start > 72) close() }
+    grip.onlostpointercapture = () => {
+      sheet.style.translate = ''
+      grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null
+    }
+  }
+
   return (
     <dialog ref={dialog} aria-labelledby={labelledBy}
       onCancel={event => { event.stopPropagation(); event.preventDefault(); close() }}
       onClick={event => { if (event.target === dialog.current) close() }}>
-      <div className="dialog-body">
+      <div className="dialog-dismiss">
+        <div className="sheet-grip" aria-hidden="true" onPointerDown={pull}/>
         <button type="button" className="icon-btn close" onClick={close} aria-label="Close"><X size={19} /></button>
+      </div>
+      <div className="dialog-body">
         <DialogContainer value={dialog}>{children}</DialogContainer>
       </div>
     </dialog>

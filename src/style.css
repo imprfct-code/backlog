@@ -94,7 +94,7 @@ h3 { font-size: 18px; }
 [data-status="Dropped"] { --status-color: #da7c81; }
 .clear-samples { color: #a19ba9; display: block; font-size: 12px; margin: 30px auto; }
 .clear-samples:hover { color: var(--ink); }
-main { padding: 0 0 50px; min-width: 0; container-type: inline-size; animation: appear .18s ease-out; }
+main { padding: 0 0 50px; min-width: 0; container: page / inline-size; animation: appear .18s ease-out; }
 .section-title { margin: 15px 0 18px; font-size: 30px; line-height: 1.2; font-weight: 690; letter-spacing: -.05em; }
 .search {
   gap: 8px;

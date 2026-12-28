@@ -57,7 +57,7 @@ export async function compress(file: File) {
   }
 }
 
-export function useBackground(userId: string | undefined) {
+export function useBackground(userId: string | undefined, notify: (message: string) => void) {
   const [saved, setSaved] = useState<{owner?: string, url: string}>()
   const [preview, setPreview] = useState<string>()
   const [saving, setSaving] = useState<string>()
@@ -119,6 +119,7 @@ export function useBackground(userId: string | undefined) {
       if (session !== version.current) return
       setSaved({owner: userId, url: imageUrl(value, !userId)})
       setOpen(false)
+      if ('hint' in choice && !matchMedia('(prefers-reduced-motion: reduce)').matches) notify(choice.hint)
     } catch (err) {
       if (session !== version.current) return
       if (ready) {
@@ -151,7 +152,7 @@ export function useBackground(userId: string | undefined) {
                   onPointerLeave={() => setPreview(undefined)}
                   onFocus={() => setPreview(scene.url)} onBlur={() => setPreview(undefined)}
                   onClick={() => choose(scene)}>
-                  {scene.url && <img src={scene.url} alt=""/>}
+                  {scene.url && <img src={'/backgrounds/thumbs/' + scene.id + '.webp'} alt=""/>}
                   <span>{scene.name}</span>
                   {selected === scene.url && <Check size={15}/>}
                 </button>
@@ -183,5 +184,5 @@ export function useBackground(userId: string | undefined) {
   )
 
   const url = selected === undefined ? scenes[0].url : saving ?? (open ? preview : undefined) ?? selected
-  return {url, isDusk: url === scenes[0].url, control}
+  return {url, control}
 }

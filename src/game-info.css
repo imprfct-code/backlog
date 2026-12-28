@@ -1,6 +1,6 @@
 dialog[open]:has(> .dialog-body > .game-info) { width: min(740px, calc(100% - 32px)); }
 dialog .dialog-body:has(> .game-info) { padding: 0; }
-.dialog-body:has(> .game-info) > .close {
+dialog:has(> .dialog-body > .game-info) > .dialog-dismiss .close {
   z-index: 2;
   top: 13px;
   right: 13px;
@@ -31,7 +31,8 @@ dialog .dialog-body:has(> .game-info) { padding: 0; }
   place-items: center;
   z-index: 1;
 }
-.game-gallery button:hover, .dialog-body:has(> .game-info) > .close:hover { background: #120f19; }
+.game-gallery { touch-action: pan-y pinch-zoom; }
+.game-gallery button:hover, dialog:has(> .dialog-body > .game-info) > .dialog-dismiss .close:hover { background: #120f19; }
 .gallery-prev { left: 12px; }
 .gallery-next { right: 12px; }
 .game-gallery > span { position: absolute; top: 16px; left: 16px; padding: 5px 10px; border-radius: 15px; font-size: 12px; background: #0b0a13aa; }
@@ -55,6 +56,9 @@ dialog .dialog-body:has(> .game-info) { padding: 0; }
 .info-content footer a { display: flex; align-items: center; gap: 6px; text-decoration: none; }
 @media (max-width: 560px) {
   dialog[open]:modal:has(> .dialog-body > .game-info) { width: 100%; }
+  .game-gallery, .game-backdrop { height: min(60vw, 30dvh); }
+  .game-gallery button, .info-content .favorite { width: 44px; height: 44px; }
+  .info-content footer a { min-height: 44px; }
   .info-content { gap: 14px; padding: 0 15px max(22px, env(safe-area-inset-bottom)); }
   .info-content header { margin-top: -42px; gap: 14px; }
   .info-content header .poster { width: 76px; }
@@ -63,4 +67,10 @@ dialog .dialog-body:has(> .game-info) { padding: 0; }
   .info-length dt { font-size: 11px; }
   .info-content .row { gap: 7px; }
   .info-content .btn { padding-inline: 9px; }
+}
+@media (max-height: 500px) {
+  .game-gallery, .game-backdrop { height: 132px; }
+  .game-gallery button { top: 52px; }
+  .info-content header { margin-top: -28px; }
+  .info-content header .poster { width: 62px; }
 }

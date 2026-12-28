@@ -1,16 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Heart } from 'lucide-react'
+import type { scenes } from '../profile'
 import './scene-details.css'
 
-export function SceneDetails({url, isDusk}: {url: string, isDusk: boolean}) {
+type Scene = typeof scenes[number]['id']
+
+export function SceneDetails({scene, position}: {scene: Scene, position?: number}) {
   const [spark, setSpark] = useState(0)
-  const scene = isDusk ? 'dusk' : /^\/backgrounds\/(night|coast|forest)\.webp$/.exec(url)?.[1]
-  if (!scene) return null
+  if (scene === 'plain') return null
+  if (scene === 'aurora' || scene === 'lanterns' || scene === 'orbit') return <Sky scene={scene} position={position}/>
 
   return (
     <div className="scene-effects">
       <div className="scene-art" data-art={scene}>
-        {isDusk && <div className="embers"/>}
+        {scene === 'dusk' && <div className="embers"/>}
         {scene === 'night' && Array.from({length: 15}, (_, i) => (
           <i key={i} className="raindrop" style={{left: (45 + 3.7 * i) + '%', animationDelay: (-.37 * i) + 's'}}/>
         ))}
@@ -21,4 +24,41 @@ export function SceneDetails({url, isDusk}: {url: string, isDusk: boolean}) {
       </div>
     </div>
   )
+}
+
+type Spark = {key: number, x: number, y: number}
+
+function Sky({scene, position}: {scene: 'aurora' | 'lanterns' | 'orbit', position?: number}) {
+  const surface = useRef<HTMLDivElement>(null)
+  const [sparks, setSparks] = useState<Spark[]>([])
+  useEffect(() => {
+    const root = surface.current!
+    const area = root.closest<HTMLElement>('.sky') ?? document.body
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+    let key = 0
+    function showSpark(event: MouseEvent) {
+      if (reduced.matches || event.defaultPrevented || !root.offsetWidth || !(event.target instanceof Element)) return
+      if (event.target.closest('button, a, input, textarea, label, dialog, [role="dialog"], [role="menu"], .profile-artwork')) return
+      const rect = root.getBoundingClientRect()
+      const spark = {key: ++key, x: event.clientX - rect.left, y: event.clientY - rect.top}
+      setSparks(list => [...list.slice(-4), spark])
+    }
+    area.addEventListener('click', showSpark)
+    return () => area.removeEventListener('click', showSpark)
+  }, [])
+
+  const anchor = position === undefined ? undefined : {
+    left: position + '%', top: position + '%', translate: `-${position}% -${position}%`,
+  }
+  return <div className="scene-effects" data-sky={scene} ref={surface}>
+    <div className="scene-art" style={anchor}>
+      {scene === 'aurora' && <div className="snowfall"><i/><i/><i/></div>}
+      {scene === 'lanterns' && <div className="sky-lanterns"><i/><i/><i/></div>}
+      {scene === 'orbit' && <div className="starlight"><i/><i/><i/></div>}
+    </div>
+    {sparks.map(({key, x, y}) => <div className="sky-spark" key={key} style={{left: x, top: y}}
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget) setSparks(list => list.filter(item => item.key !== key))
+      }}><i/><i/><i/></div>)}
+  </div>
 }

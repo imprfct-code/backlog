@@ -1,5 +1,5 @@
 import { Skeleton } from './Skeleton'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Clock3, Star } from 'lucide-react'
 import { catalog, catalogId } from '../catalog'
 import type { CatalogGame, FeedReview, Game, GameTimes } from '../shared'
@@ -35,6 +35,17 @@ const picks = [
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
 export function Review({ review, byline = true }: { review: FeedReview, byline?: boolean }) {
+  const text = useRef<HTMLParagraphElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [clipped, setClipped] = useState(false)
+
+  useEffect(() => {
+    const paragraph = text.current!
+    const observer = new ResizeObserver(() => setClipped(paragraph.scrollHeight > paragraph.clientHeight + 1))
+    observer.observe(paragraph)
+    return () => observer.disconnect()
+  }, [review.text])
+
   return (
     <article className="feed-review">
       <GameLink className="poster" game={review}><Cover game={review}/></GameLink>
@@ -49,7 +60,12 @@ export function Review({ review, byline = true }: { review: FeedReview, byline?:
           <time dateTime={new Date(review.updatedAt).toISOString()}>{date.format(review.updatedAt)}</time>
         </div>
       </div>
-      <p dir="auto">{review.text}</p>
+      <p ref={text} dir="auto" data-expanded={expanded}>{review.text}</p>
+      {(clipped || expanded) && <button className="link review-toggle" aria-expanded={expanded}
+        onClick={() => {
+          if (expanded) text.current?.scrollIntoView({block: 'start'})
+          setExpanded(!expanded)
+        }}>{expanded ? 'Show less' : 'Read more'}</button>}
     </article>
   )
 }

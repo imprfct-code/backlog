@@ -203,6 +203,8 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
   .game-editor textarea[name=notes] { height: 52px; }
 }
 @media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
+  .editor-title { margin-right: 40px; }
+  .editor-secondary > button, .editor-actions button.row { min-height: 44px; }
   .editor-actions {
     position: sticky;
     bottom: 0;
@@ -212,7 +214,7 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
     z-index: 1;
   }
   .editor-playtime > div, .editor-actions .icon-btn { height: 44px; }
-  .game-editor .editor-actions .icon-btn { width: 42px; }
+  .game-editor .editor-actions .icon-btn { width: 44px; }
   .editor-heading .muted { overflow-wrap: anywhere; }
   .editor-playtime .link { min-height: 32px; }
 }

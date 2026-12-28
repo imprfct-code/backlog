@@ -2,6 +2,9 @@ import type { FeedReview, Game, User } from './shared.ts'
 
 export const scenes = [
   { id: 'dusk', name: 'Dusk', url: '/dusk.webp' },
+  { id: 'aurora', name: 'Aurora', url: '/backgrounds/aurora.webp', focus: 75, hint: 'Tap the sky to scatter snowflakes' },
+  { id: 'lanterns', name: 'Lanterns', url: '/backgrounds/lanterns.webp', focus: 78, hint: 'Tap the sky to release lanterns' },
+  { id: 'orbit', name: 'Orbit', url: '/backgrounds/orbit.webp', focus: 63, hint: 'Tap the sky to see a meteor shower' },
   { id: 'night', name: 'Night', url: '/backgrounds/night.webp' },
   { id: 'coast', name: 'Coast', url: '/backgrounds/coast.webp' },
   { id: 'forest', name: 'Forest', url: '/backgrounds/forest.webp' },

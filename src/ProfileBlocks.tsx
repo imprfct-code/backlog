@@ -2,7 +2,7 @@ import { ArtworkImage } from './ui'
 import { useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import {
-  ArrowUpRight, BookHeart, Check, Clock3, Ellipsis, Gamepad2, Heart, ImagePlus, Link, ListOrdered, Plus, Trash2, Trophy, Type,
+  ArrowDown, ArrowUp, ArrowUpRight, BookHeart, Check, Clock3, Ellipsis, Gamepad2, Heart, ImagePlus, Link, ListOrdered, Plus, Trash2, Trophy, Type,
 } from 'lucide-react'
 import { blockLimit, externalLink, profileWidgets, type BlockKind, type ProfileBlock } from '../profile'
 
@@ -42,12 +42,13 @@ export function AddBlock({blocks, hasTier, add}: {blocks: ProfileBlock[], hasTie
 
 type Options = {
   block: ProfileBlock
+  order?: {up?: () => void, down?: () => void}
   change: (fields: Partial<ProfileBlock>) => void
   remove: () => void
   replaceImage: () => void
 }
 
-export function BlockOptions({block, change, remove, replaceImage}: Options) {
+export function BlockOptions({block, order, change, remove, replaceImage}: Options) {
   const image = block.kind === 'Image'
   const writing = block.kind === 'Text' || block.kind === 'Link'
   function options(label: string, key: 'surface' | 'size' | 'fit' | 'align', values: string[]) {
@@ -76,12 +77,15 @@ export function BlockOptions({block, change, remove, replaceImage}: Options) {
             {options('Alignment', 'align', ['left', 'center', 'right'])}
           </>}
           {options('Background', 'surface', ['clear', 'glass', 'accent'])}
-          <div className="block-width" role="group" aria-label="Block width">
+          {order ? <div className="row">
+            <Popover.Close className="btn wide" disabled={!order.up} onClick={order.up}><ArrowUp size={16}/>Move up</Popover.Close>
+            <Popover.Close className="btn wide" disabled={!order.down} onClick={order.down}><ArrowDown size={16}/>Move down</Popover.Close>
+          </div> : <div className="block-width" role="group" aria-label="Block width">
             {[4, 6, 8, 12].map(width => <button key={width} aria-pressed={block.width === width}
               onClick={() => change({width, x: Math.min(block.x, 12 - width)})}>
               {block.width === width && <Check size={13}/>}{{4: '⅓', 6: '½', 8: '⅔', 12: 'Full'}[width]}
             </button>)}
-          </div>
+          </div>}
           {(!!block.height || !!block.space) && <button className="tool" onClick={() => change({height: undefined, space: 0})}>Auto height & spacing</button>}
           {block.kind !== 'Profile' && block.kind !== 'Reviews' &&
             <button className="tool remove-block" onClick={remove}><Trash2 size={15}/>Remove block</button>}

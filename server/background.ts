@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
+import { scenes } from '../profile.ts'
 import type { Database } from './database.ts'
 import { requireUser } from './auth.ts'
 import { decodeImage } from './avatars.ts'
 
 const backgroundInput = z.union([
-  z.strictObject({ preset: z.enum(['night', 'forest', 'coast', 'plain']) }),
+  z.strictObject({ preset: z.enum(scenes.map(scene => scene.id)) }),
   z.strictObject({ image: z.string() }),
 ])
 const maxBytes = 2 * 1024 * 1024

@@ -108,8 +108,8 @@ function App() {
   const [failure, setFailure] = useState(false)
   const user = session?.user
   const {page, profileName, dialog, open, navigate, onVisibility, publicId, init, libraryQuery, confirmDismiss} = useNavigation(games, plan, user?.username)
-  const background = useBackground(page === 'Profile' ? undefined : user?.id)
   const [notice, setNotice] = useState<string | {text: string, undo: Game[]}>('')
+  const background = useBackground(page === 'Profile' ? undefined : user?.id, setNotice)
   const progress = useProgress(setGames, setNotice)
   const [revision, setRevision] = useState(0)
   const [playingId, setPlayingId] = useState<string>()
@@ -354,9 +354,11 @@ function App() {
   return (
     <>
       <div className="sky" data-plain={!background.url} data-library={page === 'Library'} data-scene={showScene}>
-        {page !== 'Profile' && <Landscape url={background.url} isDusk={background.isDusk}/>}
-        <TopBar preload={preload} user={user} page={page} open={open} navigate={navigate} showPickers={!showGuide}/>
-        {showScene && background.control}
+        {page !== 'Profile' && <Landscape url={background.url}/>}
+        <div className="sky-header">
+          <TopBar preload={preload} user={user} page={page} open={open} navigate={navigate} showPickers={!showGuide}/>
+          {showScene && background.control}
+        </div>
         {showGuide ? <QuickStart games={games} dismiss={dismissGuide}
           open={panel => {
             if (games.length) dismissGuide()

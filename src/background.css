@@ -18,7 +18,7 @@
   background: #211a29ed;
   color: #ffb096;
 }
-@media (hover: hover) and (pointer: fine) {
+@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
   .sky:is(:not(:hover), :has(.topbar:hover)) .background-trigger:not(:focus-visible, [aria-expanded=true]) {
     opacity: 0;
     pointer-events: none;
@@ -73,6 +73,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 72% center;
   transition: scale .22s var(--settle);
 }
 .background-choices button:has(img)::after {
@@ -90,6 +91,7 @@
   stroke-width: 3;
   box-sizing: content-box;
 }
+.background-choices .upload-background { grid-column: 1 / -1; aspect-ratio: auto; min-height: 48px; }
 .background-choices .upload-background:not(:has(img)) {
   background: #30263b;
   align-items: center;
@@ -100,6 +102,9 @@
 .background-choices button:enabled:is(:hover, :focus-visible) img { scale: 1.07; }
 .background-choices button:enabled:is(:hover, :focus-visible) span { color: #ffb8ad; }
 .background-choices button:focus-visible { filter: brightness(1.3); }
+@media (pointer: coarse) {
+  .background-panel .icon-btn { width: 44px; height: 44px; margin-block: -6px; margin-right: -8px; }
+}
 @media (max-width: 380px) {
   .background-choices button { font-size: 12px; padding: 8px; }
   .background-choices span { gap: 4px; }

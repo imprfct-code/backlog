@@ -132,18 +132,24 @@ export function ProfileCanvas({blocks, update, replaceImage, children}: Props) {
     grip.onlostpointercapture = cancelDrag.current
   }
 
+  function reorder(block: ProfileBlock, direction: number) {
+    const index = blocks.indexOf(block)
+    const nextIndex = index + direction
+    if (!update || nextIndex < 0 || nextIndex >= blocks.length) return
+    const next = [...blocks]
+    next.splice(index, 1)
+    next.splice(nextIndex, 0, {...block, space: 0})
+    update(next)
+    requestAnimationFrame(() => canvas.current?.children[nextIndex]?.scrollIntoView({block: 'nearest'}))
+  }
+
   function keyboard(e: KeyboardEvent, block: ProfileBlock, handle: Handle) {
     if (!update || !e.key.startsWith('Arrow')) return
     e.preventDefault()
     const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')
     const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')
-    if (handle === 'move' && dy) {
-      const next = [...blocks]
-      const index = blocks.indexOf(block)
-      next.splice(index, 1)
-      next.splice(Math.max(index + dy, 0), 0, {...block, space: 0})
-      update(next)
-    } else update(transform(block, handle, dx * (width + gap) / 12, dy * 24))
+    if (handle === 'move' && dy) reorder(block, dy)
+    else update(transform(block, handle, dx * (width + gap) / 12, dy * 24))
   }
 
   return <div ref={canvas} className="profile-canvas" data-dragging={!!drag} data-narrow={narrow}>
@@ -165,6 +171,10 @@ export function ProfileCanvas({blocks, update, replaceImage, children}: Props) {
         {update && <>
           {grip('move')}
           <BlockOptions block={block} change={values => update(patch(block, values))}
+            order={narrow ? {
+              up: block === blocks[0] ? undefined : () => reorder(block, -1),
+              down: block === blocks.at(-1) ? undefined : () => reorder(block, 1),
+            } : undefined}
             replaceImage={() => replaceImage(block.id)} remove={() => update(blocks.filter(item => item !== block))}/>
           {!narrow && grip('left')}
           {grip('resize')}

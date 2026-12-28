@@ -4,6 +4,7 @@
 .game-row header { min-height: 38px; margin-bottom: 12px; }
 .game-row h2 { font-size: clamp(21px, 2.2cqw, 27px); letter-spacing: -.045em; }
 .shelf-actions { margin-left: auto; }
+.shelf-actions .tool span { display: none; }
 .row-track { position: relative; }
 .game-row .shelf {
   --columns: 6;
@@ -60,10 +61,39 @@
   .shelf-tools { gap: 4px; }
 }
 @container (max-width: 470px) {
-  .game-row .shelf { --columns: 2.35; }
   .row-arrow { width: 34px; height: 34px; }
   .row-arrow.next { right: -9px; }
   .row-arrow.previous { left: -9px; }
+}
+@media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
+  .game-row header { flex-wrap: wrap; gap: 16px; }
+  .game-row + .game-row { margin-top: 0; }
+  .shelf-actions { order: -1; flex: 1 0 100%; }
+  .shelf-actions .tool:first-child {
+    flex: 1;
+    justify-content: start;
+    padding-inline: 13px;
+    background: #19151f;
+    border: 1px solid #362f3f;
+    border-radius: 11px;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .shelf-actions .tool span { display: inline; }
+  .shelf-actions .tool:nth-child(2) { padding-inline: 12px; color: var(--ink); background: #241e2d; border-radius: 11px; }
+  .game-row .shelf {
+    --gap: 13px;
+    --columns: 3.2;
+    margin-inline: calc(-1 * var(--page-gutter));
+    padding-inline: var(--page-gutter);
+    scroll-padding-inline: var(--page-gutter);
+  }
+  .game-row .shelf .title-line { gap: 4px; }
+  .game-row .shelf .game-title { font-size: 13px; }
+  .game-row .platform { display: none; }
+  .game-row .shelf .game-open { gap: 8px; }
+  @container (min-width: 470px) { .game-row .shelf { --columns: 4.2; } }
+  @container (min-width: 650px) { .game-row .shelf { --columns: 5.2; } }
 }
 @media (pointer: coarse) {
   .row-arrow:not(:focus-visible) { opacity: 0; pointer-events: none; }

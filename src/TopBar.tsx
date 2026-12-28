@@ -1,6 +1,6 @@
 import {
   Bookmark, CalendarDays, ChartNoAxesColumn, ChevronRight, CircleUserRound, CloudDownload, Compass,
-  Dices, Hourglass, LayoutGrid, LibraryBig, ListOrdered, SquarePlus,
+  Dices, Hourglass, LibraryBig, ListOrdered, Menu, Plus,
 } from 'lucide-react'
 import { Avatar } from './Avatar'
 import { ActiveMark } from './ui'
@@ -19,30 +19,21 @@ type Props = {
 }
 
 export function MobileNav({page, open, navigate, preload}: Pick<Props, 'page' | 'open' | 'navigate' | 'preload'>) {
-  function library() {
-    const input = document.querySelector<HTMLInputElement>('.library-search input')
-    if (!input) return navigate('Library')
-    input.focus()
-    input.select()
-    input.scrollIntoView({block: 'center'})
-  }
-
   return <nav className="mobile-nav" aria-label="Main">
     <button onPointerDown={() => preload('Discover')} aria-current={page === 'Discover' ? 'page' : undefined} onClick={() => navigate('Discover')}>
       <Compass/><span>Discover</span>
     </button>
-    <button onPointerDown={() => preload('Library')} aria-current={page === 'Library' ? 'page' : undefined} onClick={library}>
+    <button onPointerDown={() => preload('Library')} aria-current={page === 'Library' ? 'page' : undefined} onClick={() => navigate('Library')}>
       <LibraryBig/><span>Library</span>
     </button>
-    <button aria-label={page === 'Tier list' ? 'Add to tier list' : 'Add game'} onClick={() => open('add')}>
-      <SquarePlus/><span>Add</span>
+    <button className="mobile-add" aria-label={page === 'Tier list' ? 'Add to tier list' : 'Add game'} onClick={() => open('add')}>
+      <Plus/>
     </button>
     <button onPointerDown={() => preload('Wishlist')} aria-current={page === 'Wishlist' ? 'page' : undefined} onClick={() => navigate('Wishlist')}>
       <Bookmark/><span>Wishlist</span>
     </button>
-    <button aria-haspopup="dialog" aria-label="More" onClick={() => open('menu')}
-      aria-current={page === 'Statistics' || page === 'Tier list' ? 'page' : undefined}>
-      <LayoutGrid/><span>More</span>
+    <button onPointerDown={() => preload('Tier list')} aria-current={page === 'Tier list' ? 'page' : undefined} onClick={() => navigate('Tier list')}>
+      <ListOrdered/><span>Tier list</span>
     </button>
   </nav>
 }
@@ -50,7 +41,7 @@ export function MobileNav({page, open, navigate, preload}: Pick<Props, 'page' | 
 export function MobileMenu({navigate, open, user, hasPlan}: Pick<Props, 'navigate' | 'open' | 'user'> & {hasPlan: boolean}) {
   return <div className="mobile-menu">
     <h2 id="dialog-title">More</h2>
-    <button onClick={() => navigate('Tier list')}><ListOrdered/>Tier list<ChevronRight/></button>
+    {user && <button onClick={() => navigate('Profile')}><Avatar user={user}/>My profile<ChevronRight/></button>}
     <button onClick={() => navigate('Statistics')}><ChartNoAxesColumn/>Statistics<ChevronRight/></button>
     {hasPlan && <button onClick={() => open('plan')}><CalendarDays/>Play plan<ChevronRight/></button>}
     <button onClick={() => open('random')}><Dices/>Random pick<ChevronRight/></button>
@@ -74,6 +65,9 @@ export function TopBar({page, showPickers, user, navigate, open, preload}: Props
         </button>)}
       </nav>
       <div className="play-menu">
+        <button className="mobile-more" aria-label="More" aria-haspopup="dialog" onClick={() => open('menu')}>
+          <Menu size={22}/>
+        </button>
         {showPickers && <>
           <button aria-label="Random pick" title="Random pick" onClick={() => open('random')}>
             <Dices size={18}/>

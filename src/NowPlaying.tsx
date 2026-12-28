@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, Clock3, Play, Plus, Shuffle } from 'lucide-react'
 import { SceneDetails } from './SceneDetails'
+import { scenes } from '../profile'
 import type { CatalogGame, Game, GameTimes } from '../shared'
 import { Cover, Modal, PlatformIcon, tiltCover } from './ui'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
@@ -21,11 +22,12 @@ type Props = {
   demo?: () => void
 }
 
-export function Landscape({url, isDusk}: {url: string, isDusk: boolean}) {
+export function Landscape({url}: {url: string}) {
+  const scene = scenes.find(item => item.url === url)
   return (
-    <div className="landscape" aria-hidden="true">
+    <div className="landscape" data-scene-id={scene && 'hint' in scene ? scene.id : undefined} aria-hidden="true">
       <div className="scenery" style={{backgroundImage: url ? 'url("' + url + '")' : 'none'}}>
-        <SceneDetails key={url} url={url} isDusk={isDusk}/>
+        {scene && <SceneDetails key={url} scene={scene.id}/>}
       </div>
     </div>
   )

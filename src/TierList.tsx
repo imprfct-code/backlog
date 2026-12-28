@@ -2,7 +2,7 @@ import { guestBoard, guestKey } from './guestTiers'
 import { Skeleton } from './Skeleton'
 import * as motion from 'motion/react-m'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type Source, type TierRow } from '../shared'
 import { customGameLimit, tierKey, tierLibrary, type TierBoard, type TierGame } from '../tiers'
 import { GameInfo, GameLink } from './GameInfo'
@@ -63,6 +63,7 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(72)
+  const [expanded, setExpanded] = useState(false)
   const [drop, setDrop] = useState<Drop>()
   const dragging = useRef('')
   const tray = useRef<HTMLDivElement>(null)
@@ -290,23 +291,33 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
             <button className="tier-action" onClick={() => setEditing(rows.length)}><Plus size={15}/>Add tier</button>
           )}
         </div>
-        <div className="tier-pool" {...(!showHidden && zone(-1))}>
+        <div className="tier-pool" data-expanded={expanded} {...(!showHidden && zone(-1))}>
           <div className="row">
-            <h3>{showHidden ? 'Hidden' : 'Unranked'}</h3><span className="muted">{pool.length}</span>
-            {(query || filter) && <button className="tier-action" onClick={() => filterPool('', '')}>Clear filters</button>}
+            <div className="tier-pool-title">
+              <h3>{showHidden ? 'Hidden' : 'Unranked'}</h3><span className="muted">{pool.length}</span>
+              {(pool.length > 4 || expanded) && <button aria-label={expanded ? 'Collapse games' : 'Expand games'}
+                aria-expanded={expanded} aria-controls="tier-tray" onClick={() => {
+                  setExpanded(!expanded)
+                  tray.current?.scrollTo(0, 0)
+                }}><ChevronDown size={16}/></button>}
+            </div>
+            {(query || filter) && <button className="tier-action" aria-label="Clear filters" onClick={() => filterPool('', '')}>
+              Clear<span> filters</span>
+            </button>}
             <button className="tier-action" aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus size={15}/>Add game</button>
           </div>
           <div className="tier-tools">
             <div className="search">
               <Search size={15}/>
-              <input aria-label={showHidden ? 'Search hidden games' : 'Search unranked games'} placeholder="Search" value={query}
+              <input type="search" enterKeyHint="search" aria-label={showHidden ? 'Search hidden games' : 'Search unranked games'} placeholder="Search" value={query}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
                 onChange={event => filterPool(event.target.value, filter)} />
               {query && <button aria-label="Clear search" onClick={() => filterPool('', filter)}><X size={14}/></button>}
             </div>
             <Dropdown label="Filter unranked games" value={filter} options={[...filters, {value: 'hidden', label: 'Hidden', hint: String(hiddenCount)}]}
               onChange={value => filterPool(query, value)}/>
           </div>
-          <motion.div layoutScroll className="tier-scroll" ref={tray} role="region" aria-label={showHidden ? 'Hidden games' : 'Unranked games'} tabIndex={0}>
+          <motion.div layoutScroll id="tier-tray" className="tier-scroll" ref={tray} role="region" aria-label={showHidden ? 'Hidden games' : 'Unranked games'} tabIndex={0}>
             <div className="tier-games">{pool.slice(0, limit).map(tile)}</div>
             {pool.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 72)}>Show more</button>}
             {!pool.length && <p className="muted">
@@ -480,7 +491,8 @@ function ChooseRank({ game, rows, move, close, remove, toggleHidden }: RankProps
           <span>{game.hidden ? 'Hidden' : rank < 0 ? 'Unranked' : rows[rank].label}</span>
           {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
         </p>
-        {!game.hidden && <div className="tier-choices" role="group" aria-label="Choose a tier">
+        {!game.hidden && <div className="tier-choices" role="group" aria-label="Choose a tier"
+          data-compact={rows.length <= 6 && rows.every(row => row.label.length <= 2)}>
           {rows.map((row, index) => (
             <button className="tier-label" key={index} aria-pressed={rank === index} data-long={row.label.length > 8}
               onClick={() => {

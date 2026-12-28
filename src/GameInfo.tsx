@@ -1,5 +1,5 @@
 import { Skeleton } from './Skeleton'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { catalogId } from '../catalog'
@@ -30,6 +30,7 @@ export function GameLink({game, children, className}: {game: Title, children: Re
 }
 
 function Gallery({images, game}: {images?: string[], game: Title}) {
+  const startX = useRef(0)
   const [index, setIndex] = useState(0)
   const [failed, setFailed] = useState<string[]>([])
   const available = (images ?? []).filter(image => !failed.includes(image))
@@ -40,7 +41,16 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
   function move(step: number) {
     setIndex((current + step + available.length) % available.length)
   }
-  return <div className="game-gallery" onKeyDown={event => {
+  return <div className="game-gallery" onPointerDown={event => {
+    if (event.pointerType === 'mouse' || !event.isPrimary || available.length < 2) return
+    if (event.target instanceof Element && event.target.closest('button')) return
+    startX.current = event.clientX
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }} onPointerUp={event => {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const distance = event.clientX - startX.current
+    if (Math.abs(distance) > 40) move(distance < 0 ? 1 : -1)
+  }} onKeyDown={event => {
     if (event.key === 'ArrowLeft') move(-1)
     if (event.key === 'ArrowRight') move(1)
   }}>

@@ -25,6 +25,7 @@
 .wish .placeholder { font-size: 0; gap: 0; }
 .wish:has(button:is(:hover, :focus-visible)) .poster { transform: translateY(-3px) rotate(-2deg); }
 .wish h3 { font-size: 17px; }
+.wish h3 button { text-align: start; letter-spacing: inherit; }
 .wish .muted { margin-top: 5px; color: #c2b8cc; }
 .wish-date, .wish-actions, .wish-actions button { display: flex; align-items: center; gap: 7px; }
 .wish-date svg { flex: none; }
@@ -55,4 +56,6 @@
 }
 @container (max-width: 340px) {
   .wish-heading .store-picker button { padding-inline: 7px; }
+  .wish { grid-template-columns: 68px minmax(0, 1fr); gap: 12px; }
+  .wish-actions button { padding-inline: 8px; }
 }

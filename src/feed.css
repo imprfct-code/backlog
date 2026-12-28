@@ -88,3 +88,18 @@
 .feed-review h3 button { letter-spacing: inherit; text-align: left; }
 .feed-review h3 button:hover { color: var(--rose); }
 .feed-review .poster { width: 100%; }
+.review-toggle { display: none; }
+@media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
+  .feed-review p[data-expanded=false] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+  }
+  .feed-review p { scroll-margin-top: 112px; }
+  .review-toggle { display: block; grid-column: 1 / -1; justify-self: start; min-height: 44px; font-size: 14px; }
+  .feed-review h3 button { min-height: 31px; }
+  .feed-byline a { display: inline-flex; align-items: center; min-height: 34px; font-size: 14px; }
+  .feed .feed-review p { font-size: 15px; }
+  .feed .feed-review + .feed-review { padding-top: 20px; border-top: 1px solid var(--line); }
+}
