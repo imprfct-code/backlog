@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { CloudDownload } from 'lucide-react'
 import { syncIntervalHours, type Game, type SyncStatus } from '../shared'
@@ -81,7 +82,7 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
               </button>
             ))}
           </div>
-          {!settings && !error && <p className="muted" role="status">Loading import options…</p>}
+          {!settings && !error && <Skeleton view="rows"/>}
           {settings && <>
             <Connection key={platform} source={platform} profile={linked} sync={settings.sync[platform]} games={games} busy={busy} setBusy={setBusy}
               onDisconnect={(source, removed) => {

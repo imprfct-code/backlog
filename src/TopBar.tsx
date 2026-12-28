@@ -13,11 +13,12 @@ type Props = {
   page: Page
   showPickers: boolean
   user?: User | null
+  preload: (page: Page) => void
   navigate: (page: Page) => void
   open: (dialog: 'account' | 'random' | 'time' | 'add' | 'import' | 'menu' | 'plan') => void
 }
 
-export function MobileNav({page, open, navigate}: Pick<Props, 'page' | 'open' | 'navigate'>) {
+export function MobileNav({page, open, navigate, preload}: Pick<Props, 'page' | 'open' | 'navigate' | 'preload'>) {
   function library() {
     const input = document.querySelector<HTMLInputElement>('.library-search input')
     if (!input) return navigate('Library')
@@ -27,16 +28,16 @@ export function MobileNav({page, open, navigate}: Pick<Props, 'page' | 'open' | 
   }
 
   return <nav className="mobile-nav" aria-label="Main">
-    <button aria-current={page === 'Discover' ? 'page' : undefined} onClick={() => navigate('Discover')}>
+    <button onPointerDown={() => preload('Discover')} aria-current={page === 'Discover' ? 'page' : undefined} onClick={() => navigate('Discover')}>
       <Compass/><span>Discover</span>
     </button>
-    <button aria-current={page === 'Library' ? 'page' : undefined} onClick={library}>
+    <button onPointerDown={() => preload('Library')} aria-current={page === 'Library' ? 'page' : undefined} onClick={library}>
       <LibraryBig/><span>Library</span>
     </button>
     <button aria-label={page === 'Tier list' ? 'Add to tier list' : 'Add game'} onClick={() => open('add')}>
       <SquarePlus/><span>Add</span>
     </button>
-    <button aria-current={page === 'Wishlist' ? 'page' : undefined} onClick={() => navigate('Wishlist')}>
+    <button onPointerDown={() => preload('Wishlist')} aria-current={page === 'Wishlist' ? 'page' : undefined} onClick={() => navigate('Wishlist')}>
       <Bookmark/><span>Wishlist</span>
     </button>
     <button aria-haspopup="dialog" aria-label="More" onClick={() => open('menu')}
@@ -59,7 +60,7 @@ export function MobileMenu({navigate, open, user, hasPlan}: Pick<Props, 'navigat
   </div>
 }
 
-export function TopBar({page, showPickers, user, navigate, open}: Props) {
+export function TopBar({page, showPickers, user, navigate, open, preload}: Props) {
   return (
     <header className="topbar">
       <button className="brand" onClick={() => navigate(user ? 'Library' : 'Discover')}>
@@ -67,7 +68,7 @@ export function TopBar({page, showPickers, user, navigate, open}: Props) {
       </button>
       <nav>
         {pages.map(name => <button key={name} aria-current={page === name ? 'page' : undefined}
-          onClick={() => navigate(name)}>
+          onPointerEnter={() => preload(name)} onFocus={() => preload(name)} onClick={() => navigate(name)}>
           {name}
           {page === name && <ActiveMark group="primary-nav"/>}
         </button>)}
@@ -83,7 +84,7 @@ export function TopBar({page, showPickers, user, navigate, open}: Props) {
             <span>Pick by time</span>
           </button>
         </>}
-        <button className="account" aria-label={user ? 'My profile' : 'Sign in'} onClick={() => user ? navigate('Profile') : open('account')}>
+        <button className="account" onPointerEnter={() => { if (user) preload('Profile') }} aria-label={user ? 'My profile' : 'Sign in'} onClick={() => user ? navigate('Profile') : open('account')}>
           {user ? <Avatar user={user}/> :
             <><CircleUserRound size={19}/>Sign in</>}
         </button>

@@ -1,19 +1,23 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowUpRight, Check, Clock3, Copy, Eye, Heart, ImageIcon, Link, ListOrdered, LockKeyhole, Pencil, Plus, Settings, Trophy,
+  ArrowUpRight, Check, Copy, Eye, ImageIcon, Link, ListOrdered, LockKeyhole, Pencil, Settings, Undo2,
 } from 'lucide-react'
 import {
-  highlights, profileWidgets, scenes, steamLink, psnLink, type PlayerProfile, type ProfileGame, type ProfileSettings, type Widget,
+  blockLimit, externalLink, highlights, profileBlocks, profileWidgets, scenes, steamLink, psnLink,
+  type BlockKind, type PlayerProfile, type ProfileBlock, type ProfileGame, type ProfileSettings, type Widget,
 } from '../profile'
 import type { Game, User } from '../shared'
 import { api } from './api'
 import { Avatar, AvatarPicker, type AvatarChoice } from './Avatar'
-import { compress } from './Background'
+import { useProfileMedia } from './useProfileMedia'
+import { ProfileCanvas } from './ProfileCanvas'
+import { AddBlock, CustomBlock, widgetIcons } from './ProfileBlocks'
+import { Skeleton } from './Skeleton'
 import type { ImportSettings } from './Connections'
 import { Review } from './Feed'
 import { GameLink } from './GameInfo'
-import { Artwork, Links, Order, ShowcaseEditor } from './ProfileTools'
+import { Artwork, Links, ShowcaseEditor } from './ProfileTools'
 import { Cover, PlatformIcon, tiltCover } from './ui'
 import './profile.css'
 
@@ -25,15 +29,6 @@ type Props = {
   refresh: () => Promise<void>
 }
 
-type Rank = {label: string, games: {title: string, cover: string, platform: string | null}[]}
-const icons = {'Top tier': ListOrdered, 'Most played': Clock3, 'Trophy case': Trophy, Favorites: Heart}
-const hints = {
-  'Top tier': 'First row of your public tier list',
-  'Most played': 'Three games and your playtime',
-  'Trophy case': 'Your best achievement progress',
-  Favorites: 'Up to six games you love',
-}
-
 function GameRow({games}: {games: ProfileGame[]}) {
   return <div className="showcase">
     {games.map((game, index) => <GameLink key={index} game={game}>
@@ -43,51 +38,22 @@ function GameRow({games}: {games: ProfileGame[]}) {
   </div>
 }
 
-function Widgets({settings, data, rank, hasTier, change}: {
-  settings: ProfileSettings
-  data: PlayerProfile['highlights']
-  rank?: Rank
-  hasTier: boolean
-  change?: (fields: Partial<ProfileSettings>) => void
-}) {
-  const [adding, setAdding] = useState(false)
-  const widgets = settings.widgets.filter(widget => widget !== 'Top tier' || hasTier)
-  const available = profileWidgets.filter(widget => !widgets.includes(widget) && (widget !== 'Top tier' || hasTier))
-  const update = (widgets: Widget[]) => change?.({widgets})
-  return <aside className="profile-widgets">
-    {widgets.map((widget, index) => {
-      const items = data[widget]
-      const Icon = icons[widget]
-      const tier = widget === 'Top tier'
-      if (!change && !(tier ? rank : items?.length)) return null
-      return <section key={widget} className="player-widget">
-        <header>
-          <h2><Icon size={18}/>{widget}</h2>
-          {change && <Order items={widgets} label={widget} index={index} update={update}
-            remove={() => update(widgets.filter(value => value !== widget))}/>}
-        </header>
-        {tier && rank ? <div className="top-tier">
-          <strong>{rank.label}</strong>
-          {rank.games.slice(0, 4).map((game, i) =>
-            <GameLink game={game} key={i} className="poster"><Cover game={game}/></GameLink>)}
-        </div> : items?.length ? widget === 'Favorites' ? <GameRow games={items}/> :
-          items.map((game, i) => <GameLink key={i} game={game} className="widget-game">
-            <span className="mini"><Cover game={game}/></span>
-            <span><bdi>{game.title}</bdi><small>{game.platform}</small></span>
-            <strong>{game.value}</strong>
-          </GameLink>) : <p className="muted">Nothing to show yet. This widget stays hidden until there are games.</p>}
-      </section>
-    })}
-    {change && available.length > 0 && <div className="widget-chooser">
-      <button className="tool" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={17}/>Add widget</button>
-      {adding && available.map(widget => {
-        const Icon = icons[widget]
-        return <button key={widget} onClick={() => {update([...widgets, widget]); setAdding(false)}}>
-          <Icon size={18}/><span>{widget}<small>{hints[widget]}</small></span>
-        </button>
-      })}
-    </div>}
-  </aside>
+function WidgetContent({kind, data, rank}: {kind: Widget, data: PlayerProfile['highlights'], rank?: PlayerProfile['rank']}) {
+  const Icon = widgetIcons[kind]
+  const items = data[kind]
+  return <section className="player-widget">
+    <header><h2><Icon size={18}/>{kind}</h2></header>
+    {kind === 'Top tier' && rank ? <div className="top-tier">
+      <strong>{rank.label}</strong>
+      {rank.games.slice(0, 4).map((game, i) =>
+        <GameLink game={game} key={i} className="poster"><Cover game={game}/></GameLink>)}
+    </div> : items?.length ? kind === 'Favorites' ? <GameRow games={items}/> :
+      items.map((game, i) => <GameLink key={i} game={game} className="widget-game">
+        <span className="mini"><Cover game={game}/></span>
+        <span><bdi>{game.title}</bdi><small>{game.platform}</small></span>
+        <strong>{game.value}</strong>
+      </GameLink>) : <p className="muted">This stays hidden until there are games.</p>}
+  </section>
 }
 
 function useImage(source?: string) {
@@ -105,14 +71,17 @@ function useImage(source?: string) {
   return url
 }
 
-type Draft = ProfileSettings & {name: string, avatarChoice?: AvatarChoice | null, image?: string}
+type Draft = ProfileSettings & {name: string, avatarChoice?: AvatarChoice | null, blocks: ProfileBlock[]}
 
 function Player({player, games, user, account, saved}: Omit<Props, 'username' | 'refresh'> & {
   player: PlayerProfile, saved: () => Promise<void>
 }) {
-  const {username, reviews, hasTier} = player
+  const {username, reviews, hasTier, rank} = player
   const [draft, setDraft] = useState<Draft>()
-  const [rank, setRank] = useState<Rank>()
+  const media = useProfileMedia(username)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const replacing = useRef<string>(undefined)
+  const history = useRef<Draft[]>([])
   const [profiles, setProfiles] = useState<ImportSettings['profiles']>()
   const [preview, setPreview] = useState(false)
   const [panel, setPanel] = useState<'art' | 'links'>()
@@ -125,7 +94,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
   const settings = draft ?? player.settings
   const choice = draft?.avatarChoice
   const uploadUrl = useImage(choice && 'image' in choice ? choice.image : undefined)
-  const custom = useImage(draft?.image) ?? player.bannerUrl
+  const custom = media.src(settings.wallpaper) ?? player.bannerUrl
   const background = settings.banner === 'custom' ? custom : scenes.find(scene => scene.id === settings.banner)?.url
   const avatar = choice === undefined ? user?.avatar : choice === null ? null :
     'gameId' in choice ? games.find(game => game.id === choice.gameId)?.cover :
@@ -137,16 +106,16 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
   const links = {Steam: steamLink(settings.steam || connected?.Steam || ''), PSN: psnLink(settings.psn || connected?.PSN || '')}
   const invalid = settings.steam && !links.Steam ? 'Enter a Steam profile URL, custom name or SteamID64.' :
     settings.psn && !links.PSN ? 'Enter a valid PSN online ID.' : ''
-  const sections = settings.sections.filter(section => section !== 'Now playing' || settings.showPlaying)
-
-  useEffect(() => {
-    if (!hasTier) return
-    let active = true
-    api<{rows: Rank[]}>('/api/public/tiers/' + username).then(({rows}) => {
-      if (active) setRank(rows.find(row => row.games.length))
-    }).catch(() => {})
-    return () => { active = false }
-  }, [username, hasTier])
+  const blocks = draft?.blocks ?? profileBlocks(settings, hasTier)
+  const data = draft ? highlights(games, profileWidgets.filter(kind => blocks.some(item => item.kind === kind))) : player.highlights
+  const visible = blocks.filter(({kind, text}) => {
+    if (kind === 'Top tier' && !hasTier) return false
+    if (editing || kind === 'Reviews' || kind === 'Profile' || kind === 'Image' || kind === 'Link') return true
+    if (kind === 'Text') return !!text?.trim()
+    if (kind === 'Showcase') return showcase.length > 0
+    if (kind === 'Now playing') return playing.length > 0
+    return kind === 'Top tier' ? !!rank : !!data[kind]?.length
+  })
 
   useEffect(() => {
     if (!owner) return
@@ -154,29 +123,107 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
   }, [owner])
 
   function change(update: Partial<Draft>) {
-    setDraft(current => current && {...current, ...update})
+    if (!draft) return
+    history.current = [...history.current.slice(-39), draft]
+    setDraft({...draft, ...update})
+    setError('')
+  }
+
+  function undo() {
+    const previous = history.current.pop()
+    if (previous) setDraft(previous)
     setError('')
   }
 
   function cancel() {
+    history.current = []
+    media.clear()
     setDraft(undefined)
     setPanel(undefined)
     setError('')
     setPreview(false)
   }
 
-  async function upload(file: File) {
+  function pickImage(id?: string) {
+    replacing.current = id
+    fileInput.current?.click()
+  }
+
+  function add(kind: BlockKind, images?: {url: string, ratio: number}[]) {
+    if (kind === 'Image' && !images) return pickImage()
+    const widget = profileWidgets.some(name => name === kind)
+    const custom = kind === 'Image' || kind === 'Link' || kind === 'Text'
+    const additions = (images ?? [undefined]).map((image, index): ProfileBlock => ({
+      id: custom ? crypto.randomUUID() : kind,
+      kind, x: image && index % 2 ? 6 : 0, width: widget ? 4 : custom ? 6 : 8,
+      surface: widget || kind === 'Link' ? 'glass' : 'clear',
+      media: image?.url,
+      height: image ? Math.round(Math.max(150, Math.min(600, 510 / image.ratio))) : undefined,
+    }))
+    const next = [...blocks]
+    next.splice(blocks.findIndex(block => block.kind === 'Profile') + 1, 0, ...additions)
+    change({blocks: next})
+    requestAnimationFrame(() => {
+      const added = document.querySelector<HTMLElement>('[data-block="' + additions[0].id + '"]')
+      if (added?.contains(document.activeElement)) return
+      added?.scrollIntoView({block: 'center'})
+      added?.querySelector<HTMLElement>('textarea, input')?.focus({preventScroll: true})
+    })
+  }
+
+  async function upload(files: File[], target?: string) {
+    if (!files.length || busy) return
+    if (!target && files.length + blocks.length > blockLimit) return setError('You can add up to ' + blockLimit + ' blocks.')
     setBusy(true)
     try {
-      change({image: await compress(file), banner: 'custom'})
+      const images: {url: string, ratio: number}[] = []
+      for (const file of files) images.push(await media.prepare(file))
+      if (target === 'background') change({wallpaper: images[0].url, banner: 'custom'})
+      else if (target) change({blocks: blocks.map(item => item.id === target ? {...item, media: images[0].url} : item)})
+      else add('Image', images)
     } catch (err) {
       setError((err as Error).message)
     } finally { setBusy(false) }
   }
 
+  useEffect(() => {
+    if (!editing) return
+    function paste(event: ClipboardEvent) {
+      if (document.querySelector('dialog[open]')) return
+      const files = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'))
+      if (files.length) {
+        event.preventDefault()
+        void upload(files)
+      }
+    }
+    function shortcut(event: KeyboardEvent) {
+      if (busy || !event.metaKey && !event.ctrlKey || event.key.toLowerCase() !== 'z' || event.shiftKey) return
+      if (document.querySelector('dialog[open], input:focus, textarea:focus, [data-dragging=true]')) return
+      event.preventDefault()
+      undo()
+    }
+    document.addEventListener('paste', paste)
+    document.addEventListener('keydown', shortcut)
+    return () => {
+      document.removeEventListener('paste', paste)
+      document.removeEventListener('keydown', shortcut)
+    }
+  })
+
   async function submit(reset = false) {
     if (!draft || busy) return
     if (reset && !window.confirm('Remove your profile artwork, links and showcase? Your account, public reviews and tier list will stay.')) return
+    const invalidBlock = blocks.find(item => (item.kind === 'Link' || item.url) && !externalLink(item.url ?? ''))
+    if (!reset && invalidBlock) {
+      setPreview(false)
+      setError(invalidBlock.kind === 'Link' ? 'Enter a valid link address.' : 'Check the link in Image options.')
+      requestAnimationFrame(() => {
+        const element = document.querySelector<HTMLElement>('[data-block="' + invalidBlock.id + '"]')
+        element?.scrollIntoView({block: 'center'})
+        element?.querySelector<HTMLElement>(invalidBlock.kind === 'Link' ? 'input' : '.block-options')?.focus()
+      })
+      return
+    }
     if (!reset && invalid) {
       setPanel('links')
       setPreview(false)
@@ -187,7 +234,10 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
     setError('')
     try {
       if (reset) await api('/api/profile', 'DELETE')
-      else await api('/api/profile', 'PUT', {...draft, image: draft.banner === 'custom' ? draft.image : undefined})
+      else {
+        const payload = {...draft, wallpaper: draft.banner === 'custom' ? draft.wallpaper : undefined}
+        await api('/api/profile', 'PUT', {...payload, ...await media.upload(payload)})
+      }
       await saved()
       cancel()
     } catch (err) {
@@ -204,96 +254,115 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
     } catch { window.prompt('Copy profile link', link) }
   }
 
-  return <div className="profile-page" data-editing={editing} style={{'--accent': settings.accent} as CSSProperties}>
+  return <div className="profile-page" data-editing={editing} aria-busy={busy} style={{'--accent': settings.accent} as CSSProperties}
+    onDragOver={event => { if (editing && event.dataTransfer.types.includes('Files')) event.preventDefault() }}
+    onDrop={event => {
+      if (!editing || !event.dataTransfer.files.length) return
+      event.preventDefault()
+      void upload([...event.dataTransfer.files])
+    }}>
     {createPortal(<div className="profile-scene" aria-hidden="true">
       {background && <img src={background} alt="" style={{objectPosition: settings.position + '% ' + settings.position + '%'}}/>}
     </div>, document.body)}
     <div className="profile-toolbar">
+      {editing && <span className="layout-hint">Drag the dots to move a block. Pull a corner to resize.</span>}
       {editing ? <button className="tool" aria-expanded={panel === 'art'} onClick={() => setPanel(panel === 'art' ? undefined : 'art')}>
         <ImageIcon size={16}/>Background & color
       </button> : !preview && <>
         {player.published && <button className="tool" onClick={share}><Copy size={15}/>{copied ? 'Copied' : 'Share'}</button>}
         {owner && <>
-          <button className="tool" onClick={() => setDraft({...player.settings, name: player.name})}><Pencil size={15}/>Edit profile</button>
+          <button className="tool" onClick={() => setDraft({...player.settings, name: player.name, blocks})}><Pencil size={15}/>Edit profile</button>
           <button className="icon-btn" aria-label="Account settings" title="Account settings" onClick={account}><Settings size={18}/></button>
         </>}
       </>}
     </div>
-    {editing && panel === 'art' && <Artwork settings={settings} change={change} upload={upload} custom={custom}/>}
-    <header className="profile-identity">
-      {editing && user ? <AvatarPicker user={{...user, avatar}} games={games} profiles={profiles}
-        onPick={avatarChoice => change({avatarChoice, showAvatar: !!avatarChoice})}/> :
-        <Avatar user={{name: draft?.name || player.name, avatar: displayAvatar}}/>}
-      <div className="identity">
-        {editing ? <input className="edit-name" aria-label="Display name" value={draft.name} maxLength={50}
-          placeholder="Display name" onChange={e => change({name: e.target.value})}/> :
-          <h1 dir="auto">{draft?.name || player.name}</h1>}
-        <div className="profile-links">
-          <span>@{username}</span>
-          {settings.showTier && hasTier && <a href={'/tier-list/' + username}><ListOrdered size={17}/>Tier list</a>}
-          {(['Steam', 'PSN'] as const).map(platform => {
-            if (!links[platform]) return null
-            const personal = !(platform === 'Steam' ? settings.steam : settings.psn)
-            return <a key={platform} href={links[platform]} target="_blank" rel="noreferrer"
-              title={personal ? 'Only visible to you. Edit your profile to share this link.' : undefined}>
-              <PlatformIcon platform={platform}/>{platform}
-              {personal ? <LockKeyhole size={13} aria-label="Only visible to you"/> : <ArrowUpRight size={13}/>}
-            </a>
-          })}
-          {editing && <button className="tool" aria-expanded={panel === 'links'} onClick={() => setPanel(panel === 'links' ? undefined : 'links')}>
-            <Link size={15}/>Steam & PSN
-          </button>}
-        </div>
-        {editing ? <input className="edit-headline" aria-label="Headline" value={draft.headline} maxLength={80}
-          placeholder="Add a headline" onChange={e => change({headline: e.target.value})}/> :
-          settings.headline && <p dir="auto">{settings.headline}</p>}
-      </div>
-    </header>
-    {editing && avatar && <label className="row public-avatar">
-      <input type="checkbox" checked={draft.showAvatar} onChange={e => change({showAvatar: e.target.checked})}/>Show avatar publicly
-    </label>}
-    {editing && panel === 'links' && <Links profiles={profiles} settings={settings} change={change} hasTier={hasTier}/>}
-    {editing ? <textarea className="edit-bio" aria-label="About me" value={draft.bio} rows={2}
-      placeholder="Write a little about yourself…" maxLength={600} onChange={e => change({bio: e.target.value})}/> :
-      settings.bio && <p className="profile-bio" dir="auto">{settings.bio}</p>}
-    <div className="profile-columns">
-      <div className="profile-main">
-        {editing && !settings.showPlaying && <button className="tool add-playing" onClick={() => change({showPlaying: true})}>
-          <Plus size={15}/>Show what I’m playing
-        </button>}
-        {sections.map((section, index) => {
-          const picks = section === 'Showcase'
+    {editing && panel === 'art' && <Artwork settings={settings} change={change} upload={file => upload([file], 'background')} custom={custom}/>}
+    {editing && <input type="file" hidden multiple ref={fileInput} aria-label="Upload images or GIFs"
+      accept="image/gif,image/png,image/jpeg,image/webp,image/avif" onChange={e => {
+        const files = [...(e.target.files ?? [])]
+        void upload(replacing.current ? files.slice(0, 1) : files, replacing.current)
+        e.target.value = ''
+      }}/>}
+    <ProfileCanvas blocks={visible} replaceImage={pickImage} update={editing ? blocks => change({blocks}) : undefined}>
+      {block => {
+        const {kind} = block
+        if (kind === 'Profile') return <>
+          <header className="profile-identity">
+            {editing && user ? <AvatarPicker user={{...user, avatar}} games={games} profiles={profiles}
+              onPick={avatarChoice => change({avatarChoice, showAvatar: !!avatarChoice})}/> :
+              <Avatar user={{name: draft?.name || player.name, avatar: displayAvatar}}/>}
+            <div className="identity">
+              {editing ? <input className="edit-name" aria-label="Display name" value={draft.name} maxLength={50}
+                placeholder="Display name" onChange={e => change({name: e.target.value})}/> :
+                <h1 dir="auto">{draft?.name || player.name}</h1>}
+              <div className="profile-links">
+                <span>@{username}</span>
+                {settings.showTier && hasTier && <a href={'/tier-list/' + username}><ListOrdered size={17}/>Tier list</a>}
+                {(['Steam', 'PSN'] as const).map(platform => {
+                  if (!links[platform]) return null
+                  const personal = !(platform === 'Steam' ? settings.steam : settings.psn)
+                  return <a key={platform} href={links[platform]} target="_blank" rel="noreferrer"
+                    title={personal ? 'Only visible to you. Edit your profile to share this link.' : undefined}>
+                    <PlatformIcon platform={platform}/>{platform}
+                    {personal ? <LockKeyhole size={13} aria-label="Only visible to you"/> : <ArrowUpRight size={13}/>}
+                  </a>
+                })}
+                {editing && <button className="tool" aria-expanded={panel === 'links'} onClick={() => setPanel(panel === 'links' ? undefined : 'links')}>
+                  <Link size={15}/>Steam & PSN
+                </button>}
+              </div>
+              {editing ? <input className="edit-headline" aria-label="Headline" value={draft.headline} maxLength={80}
+                placeholder="Add a headline" onChange={e => change({headline: e.target.value})}/> :
+                settings.headline && <p dir="auto">{settings.headline}</p>}
+            </div>
+          </header>
+          {editing && avatar && <label className="row public-avatar">
+            <input type="checkbox" checked={draft.showAvatar} onChange={e => change({showAvatar: e.target.checked})}/>Show avatar publicly
+          </label>}
+          {editing && panel === 'links' && <Links profiles={profiles} settings={settings} change={change} hasTier={hasTier}/>}
+          {editing ? <textarea className="edit-bio" aria-label="About me" value={draft.bio} rows={2}
+            placeholder="Write a little about yourself…" maxLength={600} onChange={e => change({bio: e.target.value})}/> :
+            settings.bio && <p className="profile-bio" dir="auto">{settings.bio}</p>}
+        </>
+        if (kind === 'Reviews') return <section className="profile-reviews">
+          <header><h2>Reviews</h2></header>
+          {!reviews.length && <p className="muted">No public reviews yet.</p>}
+          {reviews.slice(0, limit).map((review, index) => <Review key={index} review={review} byline={false}/>)}
+          {limit < reviews.length && <button className="link" onClick={() => setLimit(limit + 10)}>More reviews</button>}
+        </section>
+        if (kind === 'Showcase' || kind === 'Now playing') {
+          const picks = kind === 'Showcase'
           const items = picks ? showcase : playing
-          if (!editing && section !== 'Reviews' && !items.length) return null
-          const name = picks ? settings.showcaseTitle || section : section
-          return <section key={section} className={section === 'Reviews' ? 'profile-reviews' : ''}>
+          return <section>
             <header>
               {editing && picks ? <input className="edit-section" aria-label="Showcase title" value={draft.showcaseTitle}
-                maxLength={50} placeholder="Showcase" onChange={e => change({showcaseTitle: e.target.value})}/> : <h2>{name}</h2>}
-              {editing && <Order items={sections} label={section} index={index}
-                update={items => change({sections: settings.showPlaying ? items : [...items, 'Now playing']})}
-                remove={section === 'Now playing' ? () => change({showPlaying: false}) : undefined}/>}
+                maxLength={50} placeholder="Showcase" onChange={e => change({showcaseTitle: e.target.value})}/> :
+                <h2>{picks ? settings.showcaseTitle || kind : kind}</h2>}
             </header>
-            {section === 'Reviews' ? <>
-              {!reviews.length && <p className="muted">No public reviews yet.</p>}
-              {reviews.slice(0, limit).map((review, index) => <Review key={index} review={review} byline={false}/>)}
-              {limit < reviews.length && <button className="link" onClick={() => setLimit(limit + 10)}>More reviews</button>}
-            </> : picks && editing ? <ShowcaseEditor games={games} settings={settings} change={change}/> :
+            {picks && editing ? <ShowcaseEditor games={games} settings={settings} change={change}/> :
               items.length ? <GameRow games={items}/> : <p className="muted">Games you mark as Playing will appear here.</p>}
           </section>
-        })}
-      </div>
-      <Widgets settings={settings} rank={rank} hasTier={hasTier} change={editing ? change : undefined}
-        data={draft ? highlights(games, settings.widgets) : player.highlights}/>
-    </div>
+        }
+        if (kind === 'Text' || kind === 'Image' || kind === 'Link') {
+          return <CustomBlock block={block} src={media.src(block.media)} change={editing ? fields =>
+            change({blocks: blocks.map(item => item === block ? {...item, ...fields} : item)}) : undefined}/>
+        }
+        return <WidgetContent kind={kind} rank={rank} data={data}/>
+      }}
+    </ProfileCanvas>
     {editing && player.published && <button className="tool reset-page" onClick={() => submit(true)} disabled={busy}>Reset public page</button>}
     {draft && <div className="profile-save">
       {error && <p role="alert" className="error">{error}</p>}
-      <button className="tool" onClick={() => {
+      {editing && !busy && <>
+        <AddBlock hasTier={hasTier} blocks={blocks} add={add}/>
+        <button className="icon-btn" aria-label="Undo" title="Undo" disabled={busy || !history.current.length}
+          onClick={undo}><Undo2 size={17}/></button>
+      </>}
+      <button className="tool" aria-label={preview ? "Back to edit" : "Preview"} onClick={() => {
         setPreview(!preview)
         window.scrollTo(0, 0)
       }} disabled={busy}>
-        {preview ? <><Pencil size={16}/>Back to edit</> : <><Eye size={16}/>Preview</>}
+        {preview ? <><Pencil size={16}/>Back to edit</> : <><Eye size={16}/><span>Preview</span></>}
       </button>
       <button className="tool" disabled={busy} onClick={cancel}>Cancel</button>
       <button className="btn primary" disabled={busy || !draft.name.trim()} onClick={() => submit()}>
@@ -319,7 +388,7 @@ export default function Profile({username, refresh, ...props}: Props) {
     <p>{error}</p>
     <button className="link" onClick={() => {setError(''); setRetry(retry + 1)}}>Try again</button>
   </div>
-  if (!player) return <p className="muted" role="status">Loading profile…</p>
+  if (!player) return <Skeleton view="Profile"/>
   return <Player {...props} player={player} saved={async () => {
     const [data] = await Promise.all([api<PlayerProfile>(url), refresh()])
     setPlayer(data)

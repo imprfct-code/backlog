@@ -15,7 +15,7 @@ function move<T>(items: T[], index: number, to: number) {
   return result
 }
 
-export function Order<T>({items, label, index, update, remove}: {
+function Order<T>({items, label, index, update, remove}: {
   items: T[], label: string, index: number, update: (items: T[]) => void, remove?: () => void
 }) {
   return <span className="profile-order">

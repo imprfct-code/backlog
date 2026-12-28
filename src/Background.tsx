@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { Check, ImageIcon, Upload, X } from 'lucide-react'
@@ -168,7 +169,7 @@ export function useBackground(userId: string | undefined) {
                 event.target.value = ''
                 if (file) void choose(file)
               }}/>
-            {busy && <p role="status" className="muted">{saving !== undefined ? 'Applying…' : 'Loading…'}</p>}
+            {busy && (saving !== undefined ? <p role="status" className="muted">Applying…</p> : <Skeleton view="lines"/>)}
             {error && <p role="alert" className="error">{error.message}{' '}
               {error.retry && <button type="button" className="link" onClick={() => {
                 if (error.retry === 'load') setAttempt(attempt + 1)

@@ -204,13 +204,25 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     removeOwnedWish(db, userId, game)
   }
 
-  app.get('/api/games', requireUser, (_req, res) => {
-    const userId = res.locals.user.id
+  function readLibrary(userId: string) {
     const games = list(userId)
     const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
     const tier = db.prepare('SELECT share_id FROM tier_shares WHERE user_id = ?').get(userId)
-    res.json({ games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games),
-      shareId: tier?.share_id ?? null, sync: progress.status(userId) })
+    return {games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games),
+      shareId: tier?.share_id ?? null, sync: progress.status(userId)}
+  }
+
+  app.get('/api/bootstrap', (req, res) => {
+    const user = res.locals.user
+    if (!user || (req.query.tier && req.query.tier !== user.username)) {
+      res.json({user: null})
+      return
+    }
+    res.json({user: {...user, avatar: avatarFor(db, user.id)}, library: readLibrary(user.id)})
+  })
+
+  app.get('/api/games', requireUser, (_req, res) => {
+    res.json(readLibrary(res.locals.user.id))
   })
 
   app.post('/api/games', requireUser, (req, res) => {

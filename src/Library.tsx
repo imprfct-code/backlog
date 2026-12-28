@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { Menu } from '@base-ui/react/menu'
 import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -398,7 +399,7 @@ export default function Library({ query, games, featured, lists, times, add, edi
         </div>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {dataNotice && <p className="muted list-notice" role="status">{dataNotice}</p>}
+      {dataNotice === null ? <Skeleton view="lines"/> : dataNotice && <p className="muted list-notice" role="status">{dataNotice}</p>}
       {!visible.length && !dataNotice && (
         <div className="empty stack">
           {active && !source.length ? <>

@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import './avatar-crop.css'
@@ -167,7 +168,7 @@ export default function AvatarCrop({ source, cancel, accept }: Props) {
           <button type="button" className="icon-btn" disabled={busy} aria-label="Reset crop" title="Reset crop"
             onClick={() => setCrop(centered)}><RotateCcw size={16}/></button>
         </div>
-      </> : !error && <p role="status" className="muted">Opening photo…</p>}
+      </> : !error && <Skeleton view="image"/>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row">
         <button type="button" className="btn" disabled={busy} onClick={cancel}>Cancel</button>

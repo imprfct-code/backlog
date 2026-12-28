@@ -5,7 +5,9 @@ import { api } from './api'
 const guestKey = 'backlog.guest.wishlist'
 type Result = { wishlist: Wish[] }
 
-export function useWishlist(owner: string | null | undefined) {
+export function useWishlist(owner: string | null | undefined, needed: boolean) {
+  const [started, setStarted] = useState(false)
+  const enabled = needed || started
   const [items, setItems] = useState<Wish[]>([])
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -13,7 +15,8 @@ export function useWishlist(owner: string | null | undefined) {
   const revision = useRef(0)
 
   useEffect(() => {
-    if (owner === undefined) return
+    if (owner === undefined || !enabled) return
+    setStarted(true)
     const request = ++revision.current
     setFailed(false)
     setLoading(true)
@@ -30,7 +33,7 @@ export function useWishlist(owner: string | null | undefined) {
       if (request === revision.current) setLoading(false)
     })
     return () => { revision.current++ }
-  }, [owner, attempt])
+  }, [owner, attempt, enabled])
 
   function store(next: Wish[]) {
     if (!owner) localStorage.setItem(guestKey, JSON.stringify(next))

@@ -41,7 +41,7 @@ export function matchesTag(tag: string, tags: ListLibrary['tags']) {
 
 export function listDataNotice(rules: ListRules | undefined, library: ListLibrary) {
   if (!rules?.tag && !rules?.hoursLeft) return
-  if (library.times === undefined) return 'Loading game data…'
+  if (library.times === undefined) return null
   if (rules.tag && !library.tags) return 'Catalog tags are unavailable. Using saved genres only.'
   if (rules.hoursLeft && !library.times) return 'Game times are unavailable. Using saved estimates only.'
 }

@@ -1,10 +1,11 @@
+import { Skeleton } from './Skeleton'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Camera, Check, ExternalLink, ImageUp, Search } from 'lucide-react'
 import type { Game, User } from '../shared'
 import { characters } from '../avatars'
 import { api } from './api'
 import { sources, type ImportSettings, type Source } from './Connections'
-import { ActiveMark, Cover, Modal, PlatformIcon } from './ui'
+import { ArtworkImage, ActiveMark, Cover, Modal, PlatformIcon } from './ui'
 import './avatar.css'
 
 const AvatarCrop = lazy(() => import('./AvatarCrop'))
@@ -14,7 +15,7 @@ export function Avatar({user}: {user: Pick<User, 'avatar' | 'name'>}) {
   return (
     <span className="avatar">
       {user.avatar && user.avatar !== missing
-        ? <img src={user.avatar} onError={() => setMissing(user.avatar!)} alt=""/>
+        ? <ArtworkImage src={user.avatar} onError={() => setMissing(user.avatar!)} alt=""/>
         : user.name[0]?.toUpperCase()}
     </span>
   )
@@ -182,7 +183,7 @@ export function AvatarPicker({user, games, profiles, onAvatar, onPick, openImpor
           }}>
           <h2 id="avatar-title">{source ? 'Adjust photo' : 'Choose an avatar'}</h2>
           {source ?
-            <Suspense fallback={<p className="muted">Opening photo…</p>}>
+            <Suspense fallback={<Skeleton view="image"/>}>
               <AvatarCrop source={source} cancel={() => {setError(''); setSource(undefined)}}
                 accept={image => save({image})}/>
             </Suspense> :

@@ -76,9 +76,7 @@ h3 { font-size: 18px; }
 .btn.primary:hover:not(:disabled) { color: #260f13; background: #ffb3b5; border-color: #ffb3b5; }
 .btn[aria-pressed="true"], .btn[aria-pressed="true"]:hover:not(:disabled), .btn.danger { color: var(--rose); background: #351f22; border-color: #7d434a; }
 .btn.square { padding: 0; width: 38px; }
-.loading { min-height: 100vh; place-content: center; display: grid; }
-.loading img { animation: pulse 1s infinite alternate; }
-@keyframes pulse { to { opacity: .45; } }
+.startup { padding-top: clamp(72px, 10vw, 132px); }
 
 
 .icon-btn { color: var(--muted); width: 30px; height: 30px; border-radius: 5px; }

@@ -90,10 +90,13 @@ export function registerGameInfo(app: Express, db: Database, loadTimes: TimeLoad
       res.json(cached.value)
       return
     }
-    const index = await loadTimes()
+    const [index, product] = await Promise.all([
+      loadTimes(),
+      (store === 'PSN' ? psnInfo(title) : steamInfo(title, steamId)).catch(() => undefined),
+    ])
     const times = index && lookupTime(index.times, title, steamId)
-    const psn = store === 'PSN' ? await psnInfo(title).catch(() => undefined) : undefined
-    const steam = !psn?.description ? await steamInfo(title, steamId).catch(() => undefined) : undefined
+    const psn = store === 'PSN' ? product : undefined
+    const steam = store === 'Steam' ? product : !psn?.description ? await steamInfo(title, steamId).catch(() => undefined) : undefined
     const info: GameInfo = {
       ...steam, ...psn, description: psn?.description || steam?.description,
       screenshots: psn?.screenshots.length ? psn.screenshots : steam?.screenshots ?? [],

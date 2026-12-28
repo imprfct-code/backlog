@@ -1,3 +1,5 @@
+import { guestBoard, guestKey } from './guestTiers'
+import { Skeleton } from './Skeleton'
 import * as motion from 'motion/react-m'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
@@ -33,23 +35,12 @@ const filters = [
   { value: 'custom', label: 'Custom' },
   ...['Favorites', ...statuses].map(value => ({ value, label: value })),
 ]
-const guestKey = 'backlog.guest.tiers'
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const defaultRows: TierRow[] = ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
 let pendingSave = Promise.resolve()
 
 function gameLabel(game: Pick<TierGame, 'title' | 'platform'>) {
   return game.platform ? game.title + ' (' + game.platform + ')' : game.title
-}
-
-function guestBoard(): TierBoard {
-  const saved = JSON.parse(localStorage.getItem(guestKey) ?? '[]')
-  return Array.isArray(saved) ? { rows: saved, custom: [], hidden: [] } : saved
-}
-
-export function clearGuestRankings(ids: Set<string>) {
-  const board = guestBoard()
-  localStorage.setItem(guestKey, JSON.stringify({...board, rows: withoutGames(board.rows, ids)}))
 }
 
 async function loadBoard(guest: boolean): Promise<SavedBoard> {
@@ -140,7 +131,7 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
     <div className="row"><span className="error">{error}</span>
       <button className="link" onClick={() => setRetry(retry + 1)}>Try again</button>
     </div>
-  ) : <p className="muted">Loading rankings…</p>
+  ) : <Skeleton view="Tier list"/>
 
   const { library, groups, rows, hiddenCount } = view
   const { custom, hidden } = saved
@@ -403,8 +394,9 @@ function AddTierGame({initial, groups, atLimit, add, close}: AddProps) {
           <div className="row">
             <StorePicker value={store} onChange={search} disabled={busy}/>
             <button type="button" className="btn push" onClick={() => search(store)}
-              disabled={busy || !title || title.length > 100}><Search size={15}/>{busy ? 'Searching…' : 'Find cover'}</button>
+              disabled={busy || !title || title.length > 100}><Search size={15}/>Find cover</button>
           </div>
+          {busy && <Skeleton view="rows"/>}
           {message && <p className="muted" role="status">{message}</p>}
           {!!results.length && <div className="tier-results">
             {results.map((game, index) => (
@@ -595,7 +587,7 @@ export function PublicTierList({ id }: { id: string }) {
       <header>
         <a href="/" className="brand" aria-label="Back to backlog"><img src="/mark.svg" alt=""/>backlog</a>
       </header>
-      {board === undefined ? <p role="status" className="muted">Loading tier list…</p> : !board ? (
+      {board === undefined ? <Skeleton view="Tier list"/> : !board ? (
         <div className="stack">
           <h1>Tier list unavailable</h1>
           <p className="muted">Check the address or ask the owner if this list is still public.</p>

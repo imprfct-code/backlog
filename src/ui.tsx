@@ -1,5 +1,5 @@
 import * as motion from 'motion/react-m'
-import { createContext, type PointerEvent, type RefObject, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, type PointerEvent, type RefObject, useEffect, useRef, useState, type ReactNode, type ComponentProps } from 'react'
 import { Gamepad2, Heart, Infinity as InfinityIcon, X } from 'lucide-react'
 import { siEpicgames, siNintendoswitch, siPlaystation, siSteam, siXbox } from 'simple-icons'
 import { type GameInput, type Platform, type Status } from '../shared'
@@ -75,6 +75,11 @@ export function PlatformIcon({platform}: {platform: Platform}) {
   )
 }
 
+export function ArtworkImage(props: ComponentProps<'img'>) {
+  return <img {...props} key={props.src} decoding="async" data-pending=""
+    onLoad={event => event.currentTarget.removeAttribute('data-pending')}/>
+}
+
 export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
   const [missing, setMissing] = useState('')
   if (!game.cover || missing === game.cover) {
@@ -82,7 +87,7 @@ export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
     if (id) return <SteamHeader appId={id} title={game.title}/>
     return <span className="placeholder"><Gamepad2 size={28}/>{game.title}</span>
   }
-  return <img src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
+  return <ArtworkImage src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
 }
 
 export function GameStatus({status, iconOnly = false}: {status: Status, iconOnly?: boolean}) {

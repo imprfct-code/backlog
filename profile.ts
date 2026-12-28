@@ -16,6 +16,8 @@ export type ProfileGame = Pick<Game, 'title' | 'cover' | 'platform'>
 export type Highlight = ProfileGame & {value?: string}
 
 export type ProfileSettings = {
+  blocks?: ProfileBlock[]
+  wallpaper?: string
   bio: string
   headline: string
   banner: typeof scenes[number]['id'] | 'custom'
@@ -43,6 +45,7 @@ export type PlayerProfile = Pick<User, 'name' | 'username' | 'avatar'> & {
   settings: ProfileSettings
   bannerUrl?: string
   hasTier: boolean
+  rank?: {label: string, games: {title: string, cover: string, platform: string | null}[]}
   published: boolean
   showcase: ProfileGame[]
   playing: ProfileGame[]
@@ -82,4 +85,56 @@ export function highlights(games: Game[], widgets: Widget[]) {
   }
   if (widgets.includes('Favorites')) result.Favorites = games.filter(game => game.favorite).slice(0, 6).map(pick)
   return result
+}
+
+export const blockKinds = ['Profile', ...profileSections, ...profileWidgets, 'Image', 'Text', 'Link'] as const
+export type BlockKind = typeof blockKinds[number]
+export const blockLimit = 32
+export const maxMediaBytes = 8 * 1024 * 1024
+export const profileMediaBytes = 24 * 1024 * 1024
+
+export type ProfileBlock = {
+  id: string
+  kind: BlockKind
+  x: number
+  width: number
+  height?: number
+  space?: number
+  surface?: 'glass' | 'clear' | 'accent'
+  media?: string
+  fit?: 'cover' | 'contain' | 'fill'
+  text?: string
+  url?: string
+  size?: 'small' | 'medium' | 'large'
+  align?: 'left' | 'center' | 'right'
+}
+
+export function profileBlocks(settings: ProfileSettings, hasTier: boolean): ProfileBlock[] {
+  if (settings.blocks) return settings.blocks
+  const widgets = settings.widgets.filter(widget => widget !== 'Top tier' || hasTier)
+  const sections = settings.sections.filter(section => {
+    if (section === 'Showcase') return settings.showcase.length > 0
+    if (section === 'Now playing') return settings.showPlaying
+    return true
+  })
+  const blocks: ProfileBlock[] = [{kind: 'Profile', id: 'Profile', x: 0, width: 12}]
+  for (const kind of sections) blocks.push({kind, id: kind, x: 0, width: widgets.length ? 8 : 12})
+  for (const kind of widgets) blocks.push({kind, id: kind, x: 8, width: 4, surface: 'glass'})
+  return blocks
+}
+
+export function mediaIds(settings: Pick<ProfileSettings, 'blocks' | 'wallpaper'>) {
+  const ids = new Set<string>()
+  if (settings.wallpaper) ids.add(settings.wallpaper)
+  for (const block of settings.blocks ?? []) if (block.media) ids.add(block.media)
+  return [...ids]
+}
+
+export function externalLink(value: string) {
+  if (!value.trim()) return ''
+  const address = /^https?:\/\//i.test(value) ? value : 'https://' + value
+  if (!URL.canParse(address)) return ''
+  const url = new URL(address)
+  if (!url.hostname.includes('.') || url.username || url.password) return ''
+  return url.href
 }

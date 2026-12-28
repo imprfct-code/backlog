@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { createPortal } from 'react-dom'
@@ -5,7 +6,7 @@ import { catalogId } from '../catalog'
 import type { GameInfo as Details, GameTimes } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
-import { Cover, Modal } from './ui'
+import { ArtworkImage, Cover, Modal } from './ui'
 import './game-info.css'
 
 type Title = {
@@ -43,7 +44,7 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
     if (event.key === 'ArrowLeft') move(-1)
     if (event.key === 'ArrowRight') move(1)
   }}>
-    <img src={available[current]} alt={game.title + ' screenshot ' + (current + 1)} key={available[current]}
+    <ArtworkImage src={available[current]} alt={game.title + ' screenshot ' + (current + 1)} fetchPriority="high"
       onError={() => setFailed([...failed, available[current]])}/>
     {available.length > 1 && <>
       <button className="gallery-prev" aria-label="Previous screenshot" onClick={() => move(-1)}><ChevronLeft/></button>
@@ -89,7 +90,7 @@ export function GameInfo({game, times, children, notes}: {
         </div>
       </header>
       {children}
-      {!info ? <p className="muted" role="status">Loading game details…</p> :
+      {!info ? <Skeleton view="lines"/> :
         info.description ? <p className="game-description" dir="auto">{info.description}</p> :
         <p className="muted">No store description available. <button className="link" onClick={() => setAttempt(attempt + 1)}>Try again</button></p>}
       {!!(main || length?.extra || length?.complete) && <dl className="info-length">

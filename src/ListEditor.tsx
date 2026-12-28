@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useContext, useMemo, useState } from 'react'
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { ArrowLeft, ArrowDown, ArrowUp, Check, ChevronRight, GripVertical, ListOrdered, Pin, Search, Trash2, WandSparkles, X } from 'lucide-react'
@@ -126,7 +127,7 @@ export function ListEditor({panel, library, busy, save, remove}: Props) {
       <RuleFields rules={rules} tags={tags} games={library.games} change={changes => setDraft({...draft, rules: {...rules, ...changes}})}/>
       {invalidHours && <p className="error" role="alert">Enter more than 0 and up to 100,000 hours.</p>}
       {invalidProgress && <p className="error" role="alert">Enter a whole percentage from 1 to 100.</p>}
-      {dataNotice && <p className="muted" role="status">{dataNotice}</p>}
+      {dataNotice === null ? <Skeleton view="lines"/> : dataNotice && <p className="muted" role="status">{dataNotice}</p>}
       <button className="list-preview" disabled={!hasRules(rules)} onClick={() => setReview(true)}>
         <ListCovers games={members}/>
         <span aria-live="polite">

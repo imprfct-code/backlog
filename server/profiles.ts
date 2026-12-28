@@ -1,13 +1,43 @@
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
-import { defaultProfile, highlights, profileSections, profileWidgets, psnLink, scenes, steamLink, showcaseLimit, type ProfileSettings } from '../profile.ts'
+import {
+  blockKinds, blockLimit, defaultProfile, externalLink, highlights, mediaIds, profileSections,
+  profileWidgets, psnLink, scenes, steamLink, showcaseLimit, type PlayerProfile, type ProfileSettings,
+} from '../profile.ts'
+import { registerProfileMedia } from './profileMedia.ts'
 import { resolveStatus, usernamePattern, type Game } from '../shared.ts'
 import { requireUser } from './auth.ts'
 import { avatarFor, avatarInput, decodeImage, setAvatar } from './avatars.ts'
 import type { Database } from './database.ts'
 
+const block = z.strictObject({
+  id: z.union([z.uuid(), z.enum(blockKinds)]),
+  kind: z.enum(blockKinds),
+  x: z.int().min(0).max(10),
+  width: z.int().min(2).max(12),
+  height: z.int().min(84).max(1200).optional(),
+  space: z.int().min(0).max(600).optional(),
+  surface: z.enum(['glass', 'clear', 'accent']).optional(),
+  media: z.uuid().optional(),
+  fit: z.enum(['cover', 'contain', 'fill']).optional(),
+  text: z.string().max(2000).optional(),
+  url: z.string().trim().max(2048).refine(value => !value || externalLink(value)).optional(),
+  size: z.enum(['small', 'medium', 'large']).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+}).refine(item => {
+  if (item.x + item.width > 12 || (item.kind === 'Image') !== !!item.media) return false
+  if (item.kind === 'Link' && !item.url) return false
+  if (['Image', 'Text', 'Link'].includes(item.kind)) return !blockKinds.some(kind => kind === item.id)
+  return item.id === item.kind
+})
+
 const profileInput = z.strictObject({
+  blocks: z.array(block).max(blockLimit).refine(items => {
+    const ids = new Set(items.map(item => item.id))
+    return ids.size === items.length && ids.has('Profile') && ids.has('Reviews')
+  }).optional(),
+  wallpaper: z.uuid().optional(),
   name: z.string().trim().min(1).max(50).optional(),
   avatarChoice: avatarInput.nullish(),
   steam: z.string().max(500).refine(value => !value || steamLink(value)).default(''),
@@ -28,7 +58,7 @@ const profileInput = z.strictObject({
   sections: z.array(z.enum(profileSections)).length(profileSections.length),
 }).refine(({showcase, sections}) => new Set(showcase).size === showcase.length && new Set(sections).size === sections.length)
 
-export function registerProfiles(app: Express, db: Database) {
+export function registerProfiles(app: Express, db: Database, topTier: (username: string) => PlayerProfile['rank']) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS profiles (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -38,6 +68,7 @@ export function registerProfiles(app: Express, db: Database) {
       banner BLOB
     )
   `)
+  const media = registerProfileMedia(app, db)
   const reviews = `
     SELECT json_extract(game, '$.title') AS title,
            json_extract(game, '$.cover') AS cover,
@@ -91,6 +122,7 @@ export function registerProfiles(app: Express, db: Database) {
     const avatar = player.avatar && player.avatar === avatarFor(db, userId) ? String(player.avatar) : null
     res.json({
       name: player.name, username, hasTier: !!player.hasTier,
+      rank: player.hasTier && (owner || settings.widgets.includes('Top tier')) ? topTier(username) : undefined,
       published: !!player.settings || !!player.hasTier || !!reviews.length,
       avatar: avatar?.replace('/api/avatar/', '/api/public/profiles/' + username + '/avatar/'),
       bannerUrl: player.revision ? '/api/public/profiles/' + username + '/banner/' + player.revision : undefined,
@@ -129,7 +161,20 @@ export function registerProfiles(app: Express, db: Database) {
     settings.steam = steamLink(settings.steam)
     settings.psn = psnLink(settings.psn)
     const userId = res.locals.user.id
-    const custom = settings.banner === 'custom'
+    if (settings.blocks) {
+      const kinds = new Set(settings.blocks.map(item => item.kind))
+      settings.widgets = profileWidgets.filter(widget => kinds.has(widget))
+      settings.showPlaying = kinds.has('Now playing')
+      if (!kinds.has('Showcase')) settings.showcase = []
+    }
+    if (settings.banner !== 'custom') delete settings.wallpaper
+    const ids = mediaIds(settings)
+    const mediaError = media.validate(userId, ids)
+    if (mediaError) {
+      res.status(400).json({error: mediaError})
+      return
+    }
+    const custom = settings.banner === 'custom' && !settings.wallpaper
     const bytes = image && custom ? decodeImage(image, 2 * 1024 * 1024) : null
     const existing = db.prepare('SELECT revision FROM profiles WHERE user_id = ?').get(userId)
     if (custom && !bytes && (image !== undefined || !existing?.revision)) {
@@ -151,6 +196,7 @@ export function registerProfiles(app: Express, db: Database) {
         INSERT INTO profiles (user_id, settings, avatar) VALUES (?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, avatar = excluded.avatar
       `).run(userId, JSON.stringify(settings), avatar)
+      media.save(userId, ids)
       if (bytes || !custom) {
         db.prepare('UPDATE profiles SET revision = ?, banner = ? WHERE user_id = ?')
           .run(bytes ? randomUUID() : null, bytes, userId)
@@ -164,7 +210,10 @@ export function registerProfiles(app: Express, db: Database) {
   })
 
   app.delete('/api/profile', requireUser, (_req, res) => {
-    db.prepare('DELETE FROM profiles WHERE user_id = ?').run(res.locals.user.id)
+    db.transaction(() => {
+      db.prepare('DELETE FROM profiles WHERE user_id = ?').run(res.locals.user.id)
+      media.save(res.locals.user.id, [])
+    })
     res.sendStatus(204)
   })
 }

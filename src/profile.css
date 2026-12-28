@@ -76,17 +76,10 @@ body:has(.profile-scene) .sky .landscape { display: none; }
 .profile-links .tool { background: #100b19a6; }
 .identity p, .identity .edit-headline { font-size: 17px; margin-top: 7px; color: #f5e8e5; }
 .profile-bio, .edit-bio { font-size: 16px; white-space: pre-wrap; max-width: 70ch; line-height: 1.58; color: #eee4f5; }
-.profile-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(275px, 30%); gap: 6%; margin-top: 35px; }
-.profile-columns:has(.profile-widgets:empty) { grid-template-columns: minmax(0, 1fr); }
-.profile-widgets:empty { display: none; }
-.profile-main, .profile-widgets { display: grid; align-content: start; min-width: 0; gap: 36px; }
-.profile-main > section, .profile-widgets > section { min-width: 0; }
 .profile-page section > header { justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .profile-page h2, .profile-page .edit-section { font-size: clamp(22px, 2.6cqw, 28px); font-weight: 650; letter-spacing: -.04em; }
 .profile-page .player-widget h2 { font-size: 19px; gap: 9px; }
 .player-widget h2 svg { color: var(--accent); }
-.player-widget { background: #100d19a6; border-radius: 20px; padding: 20px; backdrop-filter: blur(18px); box-shadow: inset 0 1px #fff1; }
-.profile-widgets { gap: 16px; }
 .top-tier { display: flex; align-items: center; padding: 9px 0; }
 .top-tier strong { color: var(--accent); font-size: 28px; line-height: 1.15; letter-spacing: -.04em; flex: none; max-width: 28%; margin-right: auto; padding-right: 9px; }
 .top-tier .poster { width: 25%; box-shadow: -3px 1px #262131, -5px 0 7px #06041180; rotate: 4deg; transition: translate .2s, rotate .2s; }
@@ -94,7 +87,7 @@ body:has(.profile-scene) .sky .landscape { display: none; }
 .top-tier .poster:nth-child(3) { rotate: -3deg; }
 .top-tier .poster + .poster { margin-left: -8%; }
 .top-tier .poster:is(:hover, :focus-visible) { translate: 0 -7px; rotate: 0deg; z-index: 1; }
-.widget-game, .widget-chooser > button:not(.tool), .cover-results button {
+.widget-game, .cover-results button {
   display: flex;
   text-align: left;
   align-items: center;
@@ -132,7 +125,7 @@ body:has(.profile-scene) .sky .landscape { display: none; }
 .profile-page .edit-bio { display: block; margin-top: 15px; }
 .profile-page[data-editing=true] .profile-identity { min-height: 0; padding-block: 22px; }
 .public-avatar { font-size: 13px; cursor: pointer; }
-.profile-artwork, .link-fields, .widget-chooser, .cover-picker { background: var(--surface); border-radius: 14px; padding: 16px; margin-block: 12px; }
+.profile-artwork, .link-fields, .cover-picker { background: var(--surface); border-radius: 14px; padding: 16px; margin-block: 12px; }
 .profile-scenes { display: flex; gap: 10px; overflow: auto; padding: 4px; scrollbar-width: thin; }
 .profile-scenes :is(button, label) {
   position: relative;
@@ -166,16 +159,12 @@ body:has(.profile-scene) .sky .landscape { display: none; }
 .showcase-choice .profile-order { position: absolute; right: 5px; top: 5px; background: #0a0714d6; border-radius: 9px; }
 .showcase-choice .profile-order .icon-btn:not(:last-child) { rotate: -90deg; }
 .showcase-choice bdi { display: block; margin-top: 7px; }
-.showcase .add-cover, .profile-main .add-playing, .widget-chooser .tool { border: 1px dashed #ffffff45; border-radius: 10px; color: var(--accent); background: #100b1970; }
+.showcase .add-cover { border: 1px dashed #ffffff45; border-radius: 10px; color: var(--accent); background: #100b1970; }
 .showcase .add-cover { display: grid; aspect-ratio: 2 / 3; place-content: center; justify-items: center; gap: 6px; }
 .cover-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 8px; max-height: 310px; overflow-y: auto; margin-top: 10px; }
 .cover-results button { border-radius: 7px; padding: 5px; }
 .cover-results button:hover { background: #ffffff0e; }
 .cover-results svg { margin-left: auto; }
-.widget-chooser { margin: 0; padding: 0; overflow: hidden; }
-.widget-chooser .tool { width: 100%; min-height: 47px; }
-.widget-chooser > button:not(.tool) { padding: 13px 14px; }
-.widget-chooser > button:hover { color: var(--accent); }
 .profile-page .reset-page { margin-top: 36px; color: var(--muted); }
 .profile-save {
   position: fixed;
@@ -195,18 +184,13 @@ body:has(.profile-scene) .sky .landscape { display: none; }
   box-shadow: 0 10px 30px #05040c99;
 }
 .profile-save .error { flex-basis: 100%; padding: 6px 9px; text-align: center; }
-@container profile (max-width: 815px) {
-  .profile-columns { display: flex; flex-direction: column-reverse; gap: 30px; }
-  .profile-widgets { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
-  .profile-page .profile-main { gap: 22px; }
+@container piece (max-width: 815px) {
   .link-fields { grid-template-columns: minmax(0, 1fr); }
   .profile-palette label { margin: 0; }
   .profile-page input:where(:not([type=checkbox], .edit-name, .edit-section)) { font-size: 16px; }
   .identity .edit-name { font-size: clamp(26px, 8cqw, 38px); }
 }
-@container profile (max-width: 565px) {
-  .profile-toolbar { padding-top: 8px; }
-  .profile-toolbar .tool { padding: 0 9px; }
+@container piece (max-width: 565px) {
   .profile-identity { min-height: 162px; gap: 15px; padding-block: 24px; }
   .profile-identity > .avatar, .profile-identity > .avatar-edit .avatar { width: 78px; }
   .profile-identity .avatar-edit > svg { width: 29px; height: 29px; padding: 6px; }
@@ -215,14 +199,19 @@ body:has(.profile-scene) .sky .landscape { display: none; }
   .profile-links a { font-size: 13px; }
   .profile-links .tool { padding: 0 6px; }
   .identity p { font-size: 14px; }
-  .profile-columns { margin-top: 20px; }
   .showcase { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; }
   .showcase:has(.showcase-choice, .add-cover) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .showcase-caption { display: grid; font-size: 13px; }
   .showcase .platform { display: none; }
+}
+@container profile (max-width: 565px) {
+  .profile-toolbar { padding-top: 8px; }
+  .profile-toolbar .tool { padding: 0 9px; }
   .profile-save { gap: 0; bottom: calc(10px + var(--mobile-nav-height, 0px)); }
   .profile-save button { min-height: 42px; }
-  .profile-save .tool { padding-inline: 9px; }
+  .profile-save .tool { padding-inline: 8px; }
+  .profile-save .tool:not(.add-block) span { display: none; }
+  .profile-save .btn { padding-inline: 12px; }
   .profile-artwork, .link-fields, .cover-picker { padding: 10px; }
   .profile-palette { gap: 6px; }
   .profile-palette button { width: 26px; height: 26px; }

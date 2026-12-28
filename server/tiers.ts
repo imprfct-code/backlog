@@ -133,6 +133,14 @@ export function registerTiers(app: Express, db: Database) {
     res.sendStatus(204)
   })
 
+  function publicRows(list: Record<string, unknown>) {
+    const {rows, entries} = rankings(list.user_id as string, board(list), true)
+    const byId = new Map(entries.map(game => [game.id, {
+      title: game.title, cover: game.cover, platform: 'platform' in game && typeof game.platform === 'string' ? game.platform : null,
+    }]))
+    return rows.map(({label, ids}) => ({label, games: ids.map(id => byId.get(id)).filter(game => game !== undefined)}))
+  }
+
   app.get('/api/public/tiers/:id', (req, res) => {
     const id = req.params.id.toLowerCase()
     const list = usernamePattern.test(id) ? byUsername.get(id) : byShareId.get(id)
@@ -140,16 +148,12 @@ export function registerTiers(app: Express, db: Database) {
       res.status(404).json({ error: 'This tier list is unavailable.' })
       return
     }
-    const { rows, entries } = rankings(list.user_id as string, board(list), true)
-    const byId = new Map(entries.map(game => [game.id, {
-      title: game.title, cover: game.cover, platform: 'platform' in game ? game.platform : null,
-    }]))
-    res.json({
-      author: list.author, username: list.username,
-      rows: rows.map(({ label, ids }) => ({
-        label,
-        games: ids.map(id => byId.get(id)).filter(Boolean),
-      })),
-    })
+    res.json({author: list.author, username: list.username, rows: publicRows(list)})
   })
+
+  return function topTier(username: string) {
+    const list = byUsername.get(username)
+    const row = list && publicRows(list).find(row => row.games.length)
+    if (row) return {label: row.label, games: row.games.slice(0, 4)}
+  }
 }

@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, useReducedMotion } from 'motion/react'
 import * as motion from 'motion/react-m'
@@ -103,7 +104,7 @@ export default function Picker({lists, initialList, ...props}: Props & {lists: L
   const source = lists.length ? <Dropdown label="Pick from list" className="pick-source"
     value={id} onChange={setId} options={options}/> : null
   const loading = props.times === undefined && (active?.list.rules?.tag || active?.list.rules?.hoursLeft)
-  if (loading) return <div className="stack"><h2 id="dialog-title">Loading list…</h2>{source}</div>
+  if (loading) return <div className="stack"><h2 id="dialog-title">Pick a game</h2>{source}<Skeleton view="rows"/></div>
   return <PickGames key={id} {...props} games={active?.games ?? props.games} source={source} scoped={!!active}/>
 }
 
@@ -206,7 +207,7 @@ function PickGames({games, timed, times, retryTimes, start, edit, add, plan, pin
     if (!playable.length) return scoped ? <p className="muted">This list has no backlog or in-progress games. Try another list.</p>
       : <button className="link" onClick={add}>Add a game to your backlog</button>
     if (!pool.length) return <button className="link" onClick={() => setIncludeStarted(true)}>Include games in progress</button>
-    if (times === undefined) return <p role="status" className="muted">Loading HowLongToBeat estimates…</p>
+    if (times === undefined) return <Skeleton view="rows"/>
     if (invalid) return <p className="muted" role="alert">Enter between one minute and 10,000 hours.</p>
     if (tooShort) return <p className="muted" role="alert">Choose a later date or reduce the hours to fit {days === 1 ? 'one day' : days + ' days'}.</p>
     const planned = planning ? new Set(steps.map(step => step.id)) : null

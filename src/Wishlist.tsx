@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, BookmarkPlus, CalendarDays, LibraryBig, Plus, Search, X } from 'lucide-react'
 import { catalog } from '../catalog'
@@ -179,7 +180,7 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
       {term ? <section>
         <h2>Search results</h2>
         {results.length > 0 && shelf(results)}
-        {!result && <p className="muted" role="status">Searching {store}…</p>}
+        {!result && <Skeleton view="rows"/>}
         {result?.failed && <p className="muted" role="status">
           {store} search is unavailable. <button className="link" onClick={retry}>Try again</button>
         </p>}

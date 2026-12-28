@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useState } from 'react'
 import { Archive, Trash2 } from 'lucide-react'
 import type { Game } from '../shared'
@@ -67,8 +68,9 @@ export default function HiddenGames({games, cleanUp: cleanup, restore, remove, a
       value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}/>}
     <div className="hidden-list">
-      {!matches.length && !error && <p className="muted" role="status">
-        {cleanup && imported && !suggested ? 'Checking games…' : query ? 'No matching games.' : cleanup ? 'No games to clean up.' :
+      {cleanup && imported && !suggested && !error ? <Skeleton view="rows"/> :
+        !matches.length && !error && <p className="muted" role="status">
+        {query ? 'No matching games.' : cleanup ? 'No games to clean up.' :
           'No archived games.'}
       </p>}
       {matches.slice(0, limit).map(game => {

@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useId, useState, type SubmitEvent } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import type { User } from '../shared'
@@ -119,6 +120,7 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
           <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or import</button>
         </div>
         {message && <p role="status" className="muted">{message}</p>}
+        {!settings && !error && <Skeleton view="lines"/>}
         {settings && sources.map(source => (
           <Connection key={source} source={source} profile={settings.profiles[source]} sync={settings.sync[source]} games={games}
             busy={busy} setBusy={setBusy} onDisconnect={(_, removed) => {

@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Clock3, Star } from 'lucide-react'
 import { catalog, catalogId } from '../catalog'
@@ -5,7 +6,7 @@ import type { CatalogGame, FeedReview, Game, GameTimes } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
 import { GameLink } from './GameInfo'
-import { Cover } from './ui'
+import { ArtworkImage, Cover } from './ui'
 import './feed.css'
 
 type Props = {
@@ -73,7 +74,7 @@ function Community({ guest, openLibrary, hidden }: Pick<Props, 'guest' | 'openLi
   if (failed) return <p className="muted" role="alert">
     Couldn’t load community reviews. <button className="link" onClick={load}>Try again</button>
   </p>
-  if (!reviews) return null
+  if (!reviews) return <Skeleton view="Discover"/>
   if (!reviews.length) return guest ? null : (
     <p className="muted">Open a game in <button className="link" onClick={openLibrary}>your library</button> to share the first public review.</p>
   )
@@ -109,7 +110,7 @@ export default function Feed({ guest, openLibrary, open, games, hidden, times }:
             {recommendations.map(({ game, focus, text }) => (
               <article className="feed-pick" key={game.appId}>
                 <div className="feed-art">
-                  <img src={game.cover} style={{ objectPosition: 'center ' + focus + '%' }} alt="" loading="lazy"/>
+                  <ArtworkImage src={game.cover} style={{ objectPosition: 'center ' + focus + '%' }} alt="" loading="lazy"/>
                 </div>
                 <h3>
                   <button className="row" onClick={() => open(game)} aria-label={'Open ' + game.title}>

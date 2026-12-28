@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton'
 import { useEffect, useMemo, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import {
   Archive, ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Play, Plus, Search, Star, Trash2, Trophy, X,
@@ -109,10 +110,11 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
           }}><X size={16}/></button>}
         </div>
         <button className="btn" disabled={busy || !term}>
-          {busy ? 'Searching…' : 'Search ' + store}
+          Search {store}
         </button>
       </form>
       <div className="results" key={store + term}>
+        {busy && <Skeleton view="rows"/>}
         {message && <p className="muted" role="status">{message}</p>}
         {!busy && !message && !entries.length && <p className="muted">Search {store === 'PSN' ? 'PlayStation Store' : 'Steam'} or add a game manually.</p>}
         {entries.slice(0, shown).map(entry => 'id' in entry ? (
