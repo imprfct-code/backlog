@@ -1,5 +1,16 @@
-.stats-heading { justify-content: space-between; }
-.stats-heading .dropdown { width: min(176px, 50%); height: 36px; font-size: 13px; }
+.stats-heading { flex-wrap: wrap; margin-block: 14px 19px; gap: 14px; }
+.stats-heading .section-title { margin: 0; }
+.stats-heading .dropdown { width: min(176px, 100%); margin-left: auto; font-size: 13px; }
+.stats-heading .stats-period { width: auto; margin: 0; }
+.stats-heading .btn { min-height: 40px; }
+@container (max-width: 500px) {
+  .stats-heading { gap: 8px; }
+  .stats-heading .dropdown:not(.stats-period) { width: 100%; }
+  .stats-heading .btn { padding: 0 11px; min-height: 44px; }
+}
+@container (max-width: 345px) {
+  .stats-heading .btn svg { display: none; }
+}
 .summary, .charts { display: grid; gap: 24px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .summary { border-bottom: 1px solid var(--line); color: var(--muted); padding: 14px 0 26px; }
 .summary strong {

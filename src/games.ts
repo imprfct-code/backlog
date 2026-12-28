@@ -1,4 +1,5 @@
 import { resolveStatus } from '../shared'
+import { monthKey } from '../activity'
 import { catalog } from '../catalog'
 import type { CatalogGame, Game, GameInput, GameTimes, Platform, PlayPlan, Status } from '../shared'
 
@@ -69,12 +70,16 @@ export const guestKey = 'backlog.guest'
 export function guestGames(): Game[] {
   const saved = localStorage.getItem(guestKey)
   if (saved) return JSON.parse(saved).map(resolveStatus)
-  return examples.map(([status, minutes, platform, favorite = false], index) => ({
-    ...newGame(catalog[index], platform),
-    id: 'sample-' + catalog[index].appId,
-    createdAt: Date.now() - index * 86400000,
-    status, minutes, favorite, statusMode: 'manual',
-  }))
+  return examples.map(([status, minutes, platform, favorite = false], index) => {
+    const createdAt = Date.now() - index * 12 * 86400000
+    return {
+      ...newGame(catalog[index], platform),
+      id: 'sample-' + catalog[index].appId,
+      createdAt,
+      activity: minutes ? {[monthKey(createdAt)]: {minutes, finished: status === 'Beaten'}} : undefined,
+      status, minutes, favorite, statusMode: 'manual',
+    }
+  })
 }
 
 export function duration(minutes: number) {

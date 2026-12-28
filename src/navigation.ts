@@ -13,7 +13,7 @@ const routes: Record<Page, string> = {
   Statistics: '/statistics',
 }
 
-type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide' | 'left' | 'list'
+type LibraryKey = 'q' | 'status' | 'platform' | 'genre' | 'favorites' | 'sort' | 'view' | 'guide' | 'left' | 'list' | 'year'
 export type LibraryQuery = {
   params: URLSearchParams
   shelves: boolean

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
+import { trackEdit, trackSync } from '../activity.ts'
 import { catalog, catalogId, validCover } from '../catalog.ts'
 import {
   applyGameChanges, changeGameVisibility, mergedProgress, platforms, resolveStatus, sources, statuses,
@@ -43,6 +44,9 @@ const gameInput = z.strictObject({
 const createGame = gameInput.extend({listId: z.uuid().optional()})
 const gamePatch = gameInput.partial().extend({
   addMinutes: z.int().min(1).max(100_000_000).optional(),
+  finish: z.strictObject({
+    year: z.int().min(1970), month: z.int().min(1).max(12).nullable(),
+  }).refine(({year, month}) => Date.UTC(year, (month ?? 1) - 1) <= Date.now()).optional(),
 }).refine(data => data.addMinutes === undefined || data.minutes === undefined)
 const selection = z.strictObject({
   ids: z.array(z.string().min(1).max(128)).min(1).max(20_000),
@@ -79,7 +83,7 @@ function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game 
     ? catalog.find(game => String(game.appId) === item.externalId)
     : catalog.find(game => titleKey(game.title) === titleKey(item.title))
   const playHistoryOnly = item.psnPlayId === item.externalId
-  return resolveStatus({
+  return trackSync(resolveStatus({
     id: randomUUID(),
     createdAt: Date.now(),
     title: item.title,
@@ -97,7 +101,7 @@ function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game 
     genre: previous?.genre || entry?.genre || '',
     cover: previous?.cover || entry?.cover || item.cover,
     ...mergedProgress(item, previous),
-  })
+  }), previous)
 }
 
 function rarelyPlayed(game: Game, times?: TimeIndex) {
@@ -233,13 +237,13 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     }
     const userId = res.locals.user.id
     const {listId, ...details} = data
-    const game = resolveStatus({
+    const game = trackEdit(resolveStatus({
       ...details,
       review: updateReview(data.review),
       statusMode: data.statusMode ?? 'manual',
       id: randomUUID(),
       createdAt: Date.now(),
-    })
+    }))
     const result = db.transaction(() => {
       const error = duplicateMessage(userId, game)
       if (error) return {error}
@@ -266,9 +270,9 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
       if (status === 'Continuous') removeFromPlan(db, userId, ids)
       return library.map(game => {
         if (!ids.has(game.id)) return game
-        const updated = resolveStatus(status === 'auto'
-          ? { ...game, statusMode: 'auto' }
-          : { ...game, status, statusMode: 'manual' })
+        const updated = applyGameChanges(game, status === 'auto'
+          ? { statusMode: 'auto' }
+          : { status, statusMode: 'manual' })
         save(userId, updated)
         return updated
       })

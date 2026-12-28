@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
+import { trackSync } from '../activity.ts'
 import {
   applyProgress, sources, syncIntervalHours, type Game, type GameProgress, type ImportedGame, type Source, type SyncStatus,
 } from '../shared.ts'
@@ -20,8 +21,8 @@ const connection = z.object({
 })
 type Connection = z.infer<typeof connection>
 
-function progress({id, minutes, lastPlayed, earned, total}: Game): GameProgress {
-  return {id, minutes, lastPlayed, earned, total}
+function progress({id, minutes, lastPlayed, earned, total, activity}: Game): GameProgress {
+  return {id, minutes, lastPlayed, earned, total, activity}
 }
 
 export function indexImports(platform: Source, games: Game[], items: ImportedGame[]) {
@@ -103,7 +104,7 @@ export function registerProgress(app: Express, db: Database, limit: RequestHandl
           if (!match) continue
           const previous = changed.get(match.id) ?? match
           const game = applyProgress(previous, item)
-          if (game !== previous) changed.set(game.id, game)
+          if (game !== previous) changed.set(game.id, trackSync(game, previous))
         }
         for (const game of changed.values()) update.run(JSON.stringify(game), userId, game.id)
         return {updated: changed.size}

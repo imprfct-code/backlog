@@ -1,3 +1,5 @@
+import { setFinish, trackEdit, type Finish, type Month } from './activity.ts'
+
 export type User = {
   id: string
   name: string
@@ -94,6 +96,7 @@ export type GameInput = {
 
 export type Game = GameInput & Progress & {
   id: string
+  activity?: Record<string, Month>
   externalId?: string
   detached?: boolean
   hidden?: boolean
@@ -112,7 +115,7 @@ export function changeGameVisibility(game: Game, hidden: boolean): Game {
 }
 
 type PlayProgress = Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>
-export type GameProgress = PlayProgress & {id: string}
+export type GameProgress = PlayProgress & Pick<Game, 'id' | 'activity'>
 
 function updatedAchievements(item: PlayProgress, previous?: Game) {
   const earned = item.earned ?? previous?.earned
@@ -144,11 +147,12 @@ export function applyProgress(game: Game, item: PlayProgress) {
   return next
 }
 
-export type GameChanges = Partial<GameInput> & {addMinutes?: number}
+export type GameChanges = Partial<GameInput> & {addMinutes?: number, finish?: Finish}
 
-export function applyGameChanges(game: Game, {addMinutes, ...changes}: GameChanges) {
-  if (addMinutes) return resolveStatus({...game, ...changes, minutes: game.minutes + addMinutes, lastPlayed: Date.now()})
-  return resolveStatus({...game, ...changes})
+export function applyGameChanges(game: Game, {addMinutes, finish, ...changes}: GameChanges) {
+  const session = addMinutes ? {minutes: game.minutes + addMinutes, lastPlayed: Date.now()} : {}
+  const next = trackEdit(resolveStatus({...game, ...changes, ...session}), game, addMinutes)
+  return finish ? setFinish(next, finish) : next
 }
 
 export type PlayPlan = {

@@ -13,6 +13,7 @@ import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
 import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type CatalogGame, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
 import { api } from './api'
+import { trackEdit } from '../activity'
 import { catalog, catalogId } from '../catalog'
 import type { GameList } from '../lists'
 import { sameGame } from '../wishlist'
@@ -46,6 +47,7 @@ const Feed = lazy(pages.Discover)
 const Profile = lazy(pages.Profile)
 const Library = lazy(pages.Library)
 const Statistics = lazy(pages.Statistics)
+const PublicYear = lazy(() => import('./YearRecap').then(module => ({default: module.PublicYear})))
 const Wishlist = lazy(pages.Wishlist)
 const PublicTierList = lazy(() => pages['Tier list']().then(module => ({default: module.PublicTierList})))
 const TierList = lazy(() => pages['Tier list']().then(module => ({default: module.TierList})))
@@ -197,7 +199,7 @@ function App() {
   async function addGame(data: GameInput, listId?: string) {
     checkDuplicate(data)
     const saved = user ? await api<{game: Game, lists?: GameList[]}>('/api/games', 'POST', {...data, listId}) : undefined
-    const game = saved?.game ?? resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()})
+    const game = saved?.game ?? trackEdit(resolveStatus({...data, id: crypto.randomUUID(), createdAt: Date.now()}))
     if (version !== libraryVersion.current) return
     if (listId) lists.added(listId, game.id, saved?.lists)
     if (game.status === 'Playing') setGuide(false)
@@ -247,7 +249,7 @@ function App() {
       const selected = new Set(ids)
       replace(allGames.map(game => {
         if (!selected.has(game.id)) return game
-        return status === 'auto' ? resolveStatus({...game, statusMode: 'auto'}) : {...game, statusMode: 'manual', status}
+        return applyGameChanges(game, status === 'auto' ? {statusMode: 'auto'} : {statusMode: 'manual', status})
       }))
     }
     if (status === 'Playing' && showGuide) dismissGuide()
@@ -405,6 +407,7 @@ function App() {
           </Suspense> :
           page === 'Statistics' ? <Suspense fallback={<Skeleton view={page}/>}>
             <Statistics games={games} times={times ?? {}} edit={open} query={libraryQuery}
+              guest={!user} signIn={() => open('account')} update={update}
               view={filters => { navigate('Library'); libraryQuery.update(filters) }}/>
           </Suspense> :
           showGuide && !games.length ? <StarterShelf hidden={hidden} add={entry => entry ? open({entry: newGame(entry)}) : add()}
@@ -490,10 +493,13 @@ function App() {
   )
 }
 
+const yearLink = /^\/year\/([^/]+)\/?$/.exec(location.pathname)
 createRoot(document.getElementById('root')!).render(
   <MotionConfig reducedMotion="user" transition={{type: 'spring', stiffness: 490, damping: 38, mass: 0.75}}>
     <LazyMotion features={() => import('./motion').then(module => module.default)} strict>
-      <App/>
+      {yearLink ? <Suspense fallback={<main className="startup"><Skeleton view="Statistics"/></main>}>
+        <PublicYear id={yearLink[1]}/>
+      </Suspense> : <App/>}
     </LazyMotion>
   </MotionConfig>
 )

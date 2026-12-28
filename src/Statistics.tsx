@@ -1,20 +1,41 @@
+import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { statuses, type Game, type GameTimes } from '../shared'
 import { duration, timeLeft } from './games'
-import { PlatformSelect } from './Dropdown'
+import { Dropdown, PlatformSelect } from './Dropdown'
+import { YearInGames, type YearProps } from './YearInGames'
 import type { LibraryQuery } from './navigation'
 import { Cover, GameStatus, PlatformIcon } from './ui'
 import './statistics.css'
 
-type Props = {
-  games: Game[]
+type Props = YearProps & {
   times: Record<string, GameTimes>
   query: LibraryQuery
   edit: (game: Game) => void
   view: LibraryQuery['update']
 }
 
-export default function Statistics({games, times, query, edit, view}: Props) {
+export default function Statistics({games, times, query, edit, view, ...owner}: Props) {
+  const [today, setToday] = useState(() => new Date())
+  useEffect(() => {
+    const tick = () => setToday(new Date())
+    const timer = setTimeout(tick, Math.min(86_400_000,
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1) - Date.now()))
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [today])
+  const current = today.getUTCFullYear()
+  const years = Array.from({length: current - 1969}, (_, i) => String(current - i))
+  const selected = query.params.get('year') ?? (query.params.has('platform') ? 'all' : '')
+  const year = years.includes(selected) ? Number(selected) : current
+  const period = <Dropdown label="Statistics period" className="stats-period"
+    options={[{label: 'All time', value: 'all'}, ...years.map(value => ({value, label: value}))]}
+    value={selected === 'all' ? 'all' : String(year)} onChange={value => query.update({year: value, platform: ''})}/>
+  if (selected !== 'all') return <YearInGames key={year} {...owner} games={games} year={year} period={period}
+    monthCount={year === current ? today.getUTCMonth() + 1 : 12}/>
   const platforms = [...new Set(games.map(game => game.platform))].sort()
   const platform = platforms.find(name => name === query.params.get('platform')) ?? ''
   const library = platform ? games.filter(game => game.platform === platform) : games
@@ -31,7 +52,7 @@ export default function Statistics({games, times, query, edit, view}: Props) {
   return (
     <section className="stats">
       <div className="row stats-heading">
-        <h1 className="section-title">Statistics</h1>
+        <h1 className="section-title">Statistics</h1>{period}
         {platforms.length > 1 && <PlatformSelect label="Platform" choices={platforms} value={platform}
           onChange={platform => query.update({platform})}/>}
       </div>

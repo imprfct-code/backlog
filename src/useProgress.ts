@@ -35,7 +35,8 @@ export function useProgress(setGames: Dispatch<SetStateAction<Game[]>>, notify: 
     setGames(current => current.map(game => {
       const item = progress.get(game.id)
       if (!item || game.hidden || game.detached || !game.externalId) return game
-      return applyProgress(game, item)
+      const next = applyProgress(game, item)
+      return next.activity === item.activity ? next : {...next, activity: item.activity}
     }))
   }
 

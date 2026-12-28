@@ -9,6 +9,7 @@
   "rewrites": [
     { "source": "/:page(discover|library|wishlist|statistics|tier-list|profile)", "destination": "/index.html" },
     { "source": "/profile/:username", "destination": "/index.html" },
+    { "source": "/year/:id", "destination": "/index.html" },
     { "source": "/tier-list/:username", "destination": "/index.html" },
     { "source": "/tier/:id", "destination": "/index.html" }
   ],

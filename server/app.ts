@@ -11,6 +11,7 @@ import { registerProfiles } from './profiles.ts'
 import { registerPlan } from './plan.ts'
 import { registerSearch } from './search.ts'
 import { registerTiers } from './tiers.ts'
+import { registerYears } from './years.ts'
 import type { Database } from './database.ts'
 import { registerTimes, type TimeLoader } from './times.ts'
 
@@ -66,6 +67,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   registerPlan(app, db)
   const topTier = registerTiers(app, db)
   registerProfiles(app, db, topTier)
+  registerYears(app, db)
   registerTimes(app, loadTimes)
   registerSearch(app, db)
   registerGameInfo(app, db, loadTimes)
