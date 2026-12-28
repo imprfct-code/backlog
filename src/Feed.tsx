@@ -33,7 +33,7 @@ const picks = [
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
-function Review({ review }: { review: FeedReview }) {
+export function Review({ review, byline = true }: { review: FeedReview, byline?: boolean }) {
   return (
     <article className="feed-review">
       <span className="poster"><Cover game={review}/></span>
@@ -43,7 +43,7 @@ function Review({ review }: { review: FeedReview }) {
           <span className="feed-stars" role="img" aria-label={review.rating + ' out of 5 stars'}>
             {[1, 2, 3, 4, 5].map(n => <Star key={n} size={14} fill={n <= review.rating ? 'currentColor' : 'none'}/>)}
           </span>
-          <strong dir="auto">{review.author}</strong>
+          {byline && <a className="link" dir="auto" href={'/profile/' + review.username}>{review.author}</a>}
           <span>{review.platform}</span>
           <time dateTime={new Date(review.updatedAt).toISOString()}>{date.format(review.updatedAt)}</time>
         </div>

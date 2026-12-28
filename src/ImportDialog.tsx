@@ -112,7 +112,7 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
               <span className="row"><input type="checkbox" name="archive" defaultChecked disabled={busy}/>
                 Archive rarely played games</span>
               <span className="muted">Applies to new imports with 0–3 hours played and no activity recorded in 90 days.
-                Restore them from Library filters.</span>
+                Restore them from Archive in your library.</span>
             </label>
             <button type="submit" className="btn primary" disabled={busy}>
               <CloudDownload size={17}/>{busy ? 'Importing…' : fileMode || linked ? 'Import games' : 'Import and link'}

@@ -61,7 +61,7 @@ export function registerTiers(app: Express, db: Database) {
   const publish = db.prepare('INSERT INTO tier_shares (user_id, share_id) VALUES (?, ?)')
   const revoke = db.prepare('DELETE FROM tier_shares WHERE user_id = ?')
   const shared = `
-    SELECT users.name AS author, tier_lists.user_id, tier_lists.rows, tier_lists.custom, tier_lists.hidden
+    SELECT users.name AS author, users.username, tier_lists.user_id, tier_lists.rows, tier_lists.custom, tier_lists.hidden
     FROM tier_shares JOIN tier_lists USING (user_id)
     JOIN users ON users.id = tier_lists.user_id
   `
@@ -145,7 +145,7 @@ export function registerTiers(app: Express, db: Database) {
       title: game.title, cover: game.cover, platform: 'platform' in game ? game.platform : null,
     }]))
     res.json({
-      author: list.author,
+      author: list.author, username: list.username,
       rows: rows.map(({ label, ids }) => ({
         label,
         games: ids.map(id => byId.get(id)).filter(Boolean),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import {
-  ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, EyeOff, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy, X,
+  Archive, ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Play, Plus, Search, Star, Trash2, Trophy, X,
 } from 'lucide-react'
 import { catalog } from '../catalog'
 import { platforms, type Game, type GameChanges, type GameInput, type GameTimes } from '../shared'
@@ -10,7 +10,7 @@ import type { Source } from './Connections'
 import { duration, gameEstimate, matchesTitle, newGame } from './games'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import { searchStore, StorePicker } from './StoreSearch'
-import { Cover, FavoriteHeart, Modal, tiltCover } from './ui'
+import { Cover, FavoriteHeart, Modal, PlatformIcon, tiltCover } from './ui'
 import type { Lists } from './useLists'
 import './game-dialog.css'
 import './review.css'
@@ -119,7 +119,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
             <button disabled={busy} onClick={() => open(entry)}
               aria-label={(entry.hidden ? 'Restore ' : 'Open ') + entry.title + ' on ' + entry.platform}>
               <span className="mini"><Cover game={entry}/></span>
-              <span>{entry.title}<span className="muted">{entry.platform} · {entry.archived ? 'Archived' : entry.hidden ? 'Hidden' : 'In library'}</span></span>
+              <span>{entry.title}<span className="muted">{entry.platform} · {entry.hidden ? 'Archived' : 'In library'}</span></span>
               <span className="link push">{entry.hidden ? 'Restore' : 'Open'}</span>
             </button>
             <button className="icon-btn" disabled={busy} title="Add on another platform"
@@ -140,7 +140,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
       </div>
       <div className="row search-actions">
         {hiddenGames.length > 0 && <button className="row link" onClick={showHidden}>
-          <EyeOff size={16}/>Hidden & archived ({hiddenGames.length})
+          <Archive size={16}/>Archive ({hiddenGames.length})
         </button>}
         <button className="btn" onClick={() => select(newGame({ title: text.trim() }, store))}>
           <PencilLine size={16}/>Add manually
@@ -152,6 +152,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
 
 type Props = SearchProps & {
   game?: Game
+  start?: (game: Game) => Promise<void>
   lists: Lists
   wishlist: Wish[]
   changeWish: (wish: Wish, add: boolean) => Promise<void>
@@ -234,8 +235,9 @@ function changedDetails(game: GameInput, details: ReturnType<typeof readDetails>
   return Object.keys(changes).length ? changes : undefined
 }
 
-export default function GameDialog({game, games, lists, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
+export default function GameDialog({game, games, start, lists, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
   wishlist, changeWish, hiddenGames, showHidden, restore}: Props) {
+  const [preview, setPreview] = useState(!!start && !!game)
   const platformLocked = !!game?.externalId && !game.detached
   const savedWish = useMemo(() => game ? null : lookup(wishlist), [wishlist, game])
   const [draft, setDraft] = useState<(GameInput & Wish) | undefined>(game ?? initial)
@@ -361,6 +363,37 @@ export default function GameDialog({game, games, lists, guest, hidden, initial, 
 
   const reviewLabel = game?.review ? 'Edit review' : 'Write review'
   const estimate = gameEstimate(draft, times[draft.title])
+  if (preview && game && start) {
+    const playing = game.status === 'Playing' || game.status === 'Continuous'
+    return <div className="stack game-preview">
+      <div className="editor-heading">
+        <div className="small-cover" onPointerMove={tiltCover}><Cover game={game}/></div>
+        <div>
+          <h2 id="dialog-title">{game.title}</h2>
+          <p className="row muted"><PlatformIcon platform={game.platform}/>{game.platform}</p>
+          {game.genre && <p className="muted">{game.genre}</p>}
+          {game.minutes ? <p>{duration(game.minutes)} played</p> :
+            estimate && <p>{duration(estimate.minutes)} main story</p>}
+          {game.review && <p className="row"><Star size={15} fill="currentColor"/>{game.review.rating}/5</p>}
+        </div>
+      </div>
+      {game.notes && <p dir="auto">{game.notes}</p>}
+      {game.review && <p dir="auto">{game.review.text}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => {
+          if (!playing) return void run(() => start(game))
+          setSession(30)
+          setPreview(false)
+        }}>{playing ? <><Clock3 size={16}/>Log time</> :
+          <><Play size={15}/>{game.status === 'Beaten' ? 'Play again' : game.status === 'Paused' ? 'Resume playing' : 'Start playing'}</>}</button>
+        <button className="btn" disabled={busy} onClick={() => setPreview(false)}>Edit game</button>
+        <button className="favorite push" aria-label="Favorite" aria-pressed={current.favorite} disabled={busy}
+          onClick={() => quickEdit({favorite: !current.favorite})}><FavoriteHeart active={current.favorite}/></button>
+      </div>
+    </div>
+  }
+
   const activity = <>
     <fieldset className="editor-playtime">
       <legend>{session === undefined ? 'Time played' : 'Add time'}</legend>
@@ -457,7 +490,7 @@ export default function GameDialog({game, games, lists, guest, hidden, initial, 
             options={[{value: '', label: 'No list'}, ...manual.map(({list}) => ({value: list.id, label: list.name}))]}/>
         </div>}
         {duplicate && <p className="muted" role="status">
-          {duplicate.hidden ? 'This game is hidden on ' : 'You already have this game on '}{duplicate.platform}.{' '}
+          {duplicate.hidden ? 'This game is archived on ' : 'You already have this game on '}{duplicate.platform}.{' '}
           <button type="button" className="link" disabled={busy}
             onClick={() => leave(() => duplicate.hidden ? run(() => restore(duplicate)) : edit(duplicate))}>
             {duplicate.hidden ? 'Restore game' : 'Open game'}
@@ -510,13 +543,13 @@ export default function GameDialog({game, games, lists, guest, hidden, initial, 
       {mode === 'details' ? (
         <div className="row editor-actions">
           {game ? (
-            <button type="button" className="row" aria-label="Hide game" title="Hide game" disabled={busy}
+            <button type="button" className="row" aria-label="Archive game" title="Archive game" disabled={busy}
               onClick={event => {
                 const form = event.currentTarget.form
                 if (!form?.reportValidity()) return
                 if (changes?.title === '') return setError('Enter a game title.')
                 void run(() => hide(game, changes))
-              }}><EyeOff size={16}/><span>Hide</span></button>
+              }}><Archive size={16}/><span>Archive</span></button>
           ) : (
             <button type="button" className="row" disabled={busy} onClick={() => leave(() => {
               setError('')

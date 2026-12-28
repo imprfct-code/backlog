@@ -38,6 +38,6 @@ if (development) {
   app.use(vite.middlewares)
 } else {
   app.use(express.static('dist'))
-  app.get(['/library', '/wishlist', '/discover', '/tier-list', '/tier-list/:username', '/statistics', '/tier/:id'], (_req, res) => res.sendFile('index.html', {root: 'dist'}))
+  app.get(['/library', '/wishlist', '/discover', '/tier-list', '/tier-list/:username', '/profile', '/profile/:username', '/statistics', '/tier/:id'], (_req, res) => res.sendFile('index.html', {root: 'dist'}))
 }
 server.listen(port, host, () => console.log(`Backlog running on http://${host}:${port}`))

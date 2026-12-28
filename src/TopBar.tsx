@@ -7,7 +7,7 @@ import { ActiveMark } from './ui'
 import type { User } from '../shared'
 
 const pages = ['Discover', 'Library', 'Wishlist', 'Tier list', 'Statistics'] as const
-export type Page = typeof pages[number]
+export type Page = typeof pages[number] | 'Profile'
 
 type Props = {
   page: Page
@@ -83,7 +83,7 @@ export function TopBar({page, showPickers, user, navigate, open}: Props) {
             <span>Pick by time</span>
           </button>
         </>}
-        <button className="account" aria-label={user ? 'My account' : 'Sign in'} onClick={() => open('account')}>
+        <button className="account" aria-label={user ? 'My profile' : 'Sign in'} onClick={() => user ? navigate('Profile') : open('account')}>
           {user ? <Avatar user={user}/> :
             <><CircleUserRound size={19}/>Sign in</>}
         </button>

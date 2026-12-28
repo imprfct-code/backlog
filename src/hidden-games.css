@@ -1,5 +1,7 @@
 dialog:has(.hidden-games) { width: min(510px, calc(100% - 32px)); }
-.hidden-games { grid-template-columns: minmax(0, 1fr); }
+.hidden-games { display: flex; flex-direction: column; max-height: max(350px, 100dvh - 122px); }
+.hidden-games > :not(.hidden-list) { flex: none; }
+.hidden-games .cleanup-actions { flex-wrap: wrap; }
 .hidden-list { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .hidden-list > .row { padding-block: 12px; gap: 12px; }
 .hidden-list > .row + .row { border-top: 1px solid var(--line); }
@@ -11,7 +13,7 @@ dialog:has(.hidden-games) { width: min(510px, calc(100% - 32px)); }
   .hidden-list > .row { gap: 7px; }
   .hidden-list .mini { display: none; }
 }
-.hidden-views { flex-wrap: wrap; gap: 6px; }
-.hidden-views .btn { flex: auto; padding-inline: 8px; }
+.cleanup-actions { border-top: 1px solid var(--line); padding-top: 14px; }
+.cleanup-actions .link { min-height: 40px; }
 .hidden-list label, .hidden-list input { cursor: pointer; }
 .hidden-list input { flex: none; }

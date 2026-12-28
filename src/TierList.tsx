@@ -22,6 +22,7 @@ type Props = {
 type SavedBoard = TierBoard & { shareId: string | null }
 type PublicBoard = {
   author: string
+  username: string
   rows: { label: string; games: Pick<TierGame, 'title' | 'cover' | 'platform'>[] }[]
 }
 type Drop = { tier: number; before?: string }
@@ -609,7 +610,7 @@ export function PublicTierList({ id }: { id: string }) {
       ) : (
         <section className="tiers">
           <h1>Tier list</h1>
-          <p className="muted">By {board.author}</p>
+          <p className="muted">By <a className="link" href={'/profile/' + board.username}>{board.author}</a></p>
           <div className="tier-board">
             {board.rows.map((row, index) => (
               <div className="tier-rank" key={index}>

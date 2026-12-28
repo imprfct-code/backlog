@@ -8,18 +8,13 @@ import './hidden-games.css'
 
 type Props = {
   games: Game[]
+  cleanUp: boolean
   restore: (game: Game) => Promise<void>
   archive: (games: Game[]) => Promise<void>
   remove: (game: Game) => Promise<void>
 }
 
-type View = 'Hidden' | 'Archive' | 'Clean up'
-
-export default function HiddenGames({games, restore, remove, archive}: Props) {
-  const hidden = games.filter(game => game.hidden && !game.archived)
-  const archived = games.filter(game => game.archived)
-  const imported = games.some(game => game.externalId)
-  const [view, setView] = useState<View>(hidden.length ? 'Hidden' : archived.length ? 'Archive' : imported ? 'Clean up' : 'Hidden')
+export default function HiddenGames({games, cleanUp: cleanup, restore, remove, archive}: Props) {
   const [limit, setLimit] = useState(100)
   const [query, setQuery] = useState('')
   const [deleting, setDeleting] = useState<Game>()
@@ -27,9 +22,8 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
   const [error, setError] = useState('')
   const [suggested, setSuggested] = useState<Set<string>>()
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const cleanup = view === 'Clean up'
-  const items = cleanup ? games.filter(game => suggested?.has(game.id) && !game.archived)
-    : view === 'Hidden' ? hidden : archived
+  const imported = games.some(game => game.externalId)
+  const items = games.filter(game => cleanup ? !game.hidden && suggested?.has(game.id) : game.hidden)
   const matches = items.filter(game => matchesTitle(game.title, query))
   const chosen = matches.filter(game => selected.has(game.id))
 
@@ -47,7 +41,7 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
   }
 
   useEffect(() => {
-    if (!cleanup) return
+    if (!cleanup || !imported) return
     let active = true
     api<{ids: string[]}>('/api/games/cleanup').then(({ids}) => {
       if (!active) return
@@ -56,16 +50,7 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
       setSelected(candidates)
     }).catch(err => { if (active) setError(err.message) })
     return () => { active = false }
-  }, [cleanup])
-
-  function open(next: View) {
-    if (view === next) return
-    setQuery('')
-    setError('')
-    setLimit(100)
-    setSuggested(undefined)
-    setView(next)
-  }
+  }, [cleanup, imported])
 
   function cancel() {
     if (busy) return
@@ -74,30 +59,24 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
   }
 
   return <div className="stack hidden-games">
-    <h2 id="dialog-title">Manage games</h2>
-    <div className="row hidden-views">
-      <button className="btn" disabled={busy} aria-pressed={view === 'Hidden'} onClick={() => open('Hidden')}>Hidden {hidden.length}</button>
-      <button className="btn" disabled={busy} aria-pressed={view === 'Archive'} onClick={() => open('Archive')}>Archive {archived.length}</button>
-      {imported &&
-        <button className="btn" disabled={busy} aria-pressed={cleanup} onClick={() => open('Clean up')}>Clean up</button>}
-    </div>
+    <h2 id="dialog-title">{cleanup ? 'Clean up library' : 'Archive'}</h2>
     <p className="muted">{cleanup
-      ? 'Up to 3 hours played and no activity recorded in 90 days. Uncheck games to keep them. You can restore the rest from Archive.'
-      : 'Hidden and archived games stay out of sync and imports until you restore them. Restoring a game also shows its public review again.'}</p>
+      ? 'Imports with up to 3 hours played and no recorded activity in 90 days. Uncheck any you want to keep. You can restore games from Archive.'
+      : 'These games stay out of your library until you restore them. Restoring a game also shows its public review again.'}</p>
     {(items.length > 5 || query) && <input type="search" aria-label="Search games" placeholder="Find a game"
       value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}/>}
-    <div className="hidden-list" key={view}>
+    <div className="hidden-list">
       {!matches.length && !error && <p className="muted" role="status">
-        {cleanup && !suggested ? 'Checking games…' : query ? 'No matching games.' : cleanup ? 'No games to clean up.' :
-          view === 'Hidden' ? 'No hidden games.' : 'No archived games.'}
+        {cleanup && imported && !suggested ? 'Checking games…' : query ? 'No matching games.' : cleanup ? 'No games to clean up.' :
+          'No archived games.'}
       </p>}
       {matches.slice(0, limit).map(game => {
         const details = <>
           <span className="mini"><Cover game={game}/></span>
           <span className="hidden-title"><bdi>{game.title}</bdi>
             <span className="row muted">{game.platform} · {duration(game.minutes)}
-              {cleanup && game.hidden ? ' · Hidden' : <GameStatus status={game.status}/>}</span>
+              <GameStatus status={game.status}/></span>
           </span>
         </>
         if (cleanup) return <label key={game.id} className="row">
@@ -114,9 +93,6 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
           {details}
           <button disabled={busy} className="link push" aria-label={'Restore ' + game.title + ' on ' + game.platform}
             onClick={() => run(() => restore(game))}>Restore</button>
-          {!game.archived && <button disabled={busy} className="icon-btn" title="Move to archive"
-            aria-label={'Archive ' + game.title + ' on ' + game.platform}
-            onClick={() => run(() => archive([game]))}><Archive size={16}/></button>}
           <button disabled={busy} className="icon-btn" title="Delete permanently"
             aria-label={'Delete ' + game.title + ' on ' + game.platform + ' permanently'}
             onClick={() => { setError(''); setDeleting(game) }}><Trash2 size={16}/></button>
@@ -124,15 +100,18 @@ export default function HiddenGames({games, restore, remove, archive}: Props) {
       })}
       {matches.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 100)}>Show more games</button>}
     </div>
-    {cleanup && !!matches.length && <div className="row">
-      <button className="link" disabled={busy} onClick={() => setSelected(new Set(
-        chosen.length === matches.length ? [] : matches.map(game => game.id)))}>
+    {cleanup && !!matches.length && <div className="row cleanup-actions">
+      <button className="link" disabled={busy} onClick={() => {
+        const next = new Set(selected)
+        for (const game of matches) {
+          if (chosen.length === matches.length) next.delete(game.id)
+          else next.add(game.id)
+        }
+        setSelected(next)
+      }}>
         {chosen.length === matches.length ? 'Deselect all' : 'Select all'}
       </button>
-      <button className="btn primary push" disabled={busy || !chosen.length} onClick={() => run(async () => {
-        await archive(chosen)
-        open('Archive')
-      })}><Archive size={16}/>Archive {chosen.length}</button>
+      <button className="btn primary push" disabled={busy || !chosen.length} onClick={() => run(() => archive(chosen))}><Archive size={16}/>Archive {chosen.length} {chosen.length === 1 ? 'game' : 'games'}</button>
     </div>}
     {error && !deleting && <p role="alert" className="error">{error}</p>}
     {deleting && <Modal close={cancel} labelledBy="delete-title">

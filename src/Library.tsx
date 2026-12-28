@@ -1,15 +1,17 @@
+import { Menu } from '@base-ui/react/menu'
 import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
-  ListPlus, Plus, RefreshCw, Search, SlidersHorizontal, SquareCheck, X,
+  Archive, ArrowLeft, BrushCleaning, Check, CloudDownload, Columns3, Ellipsis, Heart, Layers, LayoutGrid, ListPlus,
+  NotebookPen, Plus, RefreshCw, Search, SlidersHorizontal, SquareCheck, Star, Trophy, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
 import type { LibraryQuery } from './navigation'
-import { ActiveMark, Cover, FavoriteHeart, GameStatus, PlatformIcon, tiltCover } from './ui'
+import { ActiveMark, Cover, FavoriteHeart, GameStatus, Modal, PlatformIcon, tiltCover } from './ui'
+import { Shelves } from './Shelves'
 import { Board } from './Board'
-import { ListBar, ListsButton } from './ListBar'
+import { ListBar } from './ListBar'
 import { listDataNotice, matchesTag, tagOptions } from './listGames'
 import type { Lists } from './useLists'
 import type { useProgress } from './useProgress'
@@ -21,6 +23,7 @@ type Props = {
   query: LibraryQuery
   lists: Lists
   games: Game[]
+  featured?: Game
   importGames: () => void
   progress: ReturnType<typeof useProgress>['control']
   times: Record<string, GameTimes>
@@ -28,6 +31,7 @@ type Props = {
   edit: (game: Game) => void
   hide: (games: Game[]) => Promise<void>
   showHidden: () => void
+  cleanUp?: () => void
   hiddenCount: number
   toggleFavorite: (game: Game) => void
   setStatuses: (ids: string[], choice: Choice) => Promise<void>
@@ -43,13 +47,20 @@ const sortOptions = [
 ]
 const listSortOptions = [{value: '', label: 'List order'}, {value: 'recent', label: 'Recently added'}, ...sortOptions.slice(1)]
 
+function compactTime(minutes: number) {
+  if (minutes < 60) return duration(minutes)
+  const precision = minutes < 600 && minutes % 60 ? 1 : 0
+  return (minutes / 60).toFixed(precision) + 'h'
+}
+
 const timeOptions = [
   {value: '', label: 'Any duration'},
   ...[2, 5, 10, 20, 40].map(hours => ({value: String(hours), label: 'Up to ' + hours + 'h left'})),
 ]
 
-export default function Library({ query, games, lists, times, add, edit, hide, hiddenCount, showHidden, toggleFavorite, setStatuses, importGames, progress }: Props) {
-  const {params, update} = query
+export default function Library({ query, games, featured, lists, times, add, edit, hide, hiddenCount, showHidden, cleanUp, toggleFavorite, setStatuses, importGames, progress }: Props) {
+  const {params, update, browse} = query
+  const home = query.shelves && !!games.length
   const active = lists.active
   const source = active?.games ?? games
   const scope = statuses.find(status => status.toLowerCase() === params.get('status')?.toLowerCase()) ?? 'All'
@@ -62,12 +73,30 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
   const search = params.get('q') ?? ''
   const board = params.get('view') === 'board'
   const [shown, setShown] = useState(120)
-  const [filters, setFilters] = useState(!!platform || !!genre || !!left)
+  const [filters, setFilters] = useState(false)
   const [selection, setSelection] = useState<Set<string> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
-  const selectButton = useRef<HTMLButtonElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const focusSearch = useRef(false)
+
+  const findGame = useCallback(() => {
+    if (home) {
+      focusSearch.current = true
+      browse()
+    } else {
+      searchField.current?.focus()
+      searchField.current?.select()
+    }
+  }, [home, browse])
+
+  useEffect(() => {
+    if (!home && focusSearch.current) {
+      focusSearch.current = false
+      searchField.current?.focus()
+    }
+  }, [home])
   const remaining = (game: Game) => timeLeft(game, times[game.title]) ?? Infinity
   const platformChoices = new Set(source.map(game => game.platform))
   if (platform) platformChoices.add(platform)
@@ -106,32 +135,30 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
 
   const cancelSelection = useCallback(() => {
     setSelection(null)
-    selectButton.current?.focus({preventScroll: true})
+    menuButton.current?.focus({preventScroll: true})
   }, [])
 
   useEffect(() => {
     setSelection(null)
     setShown(120)
-  }, [active?.list.id])
+  }, [active?.list.id, home])
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], [role="combobox"][aria-expanded=true]')) return
+      if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], [role="menu"], [role="combobox"][aria-expanded=true]')) return
       if (event.key === 'Escape') {
         if (selection) cancelSelection()
         else if (searchField.current === document.activeElement && searchField.current?.value) update({q: ''})
-        else setFilters(false)
       }
       if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) ||
           (event.key === '/' && !(event.target instanceof HTMLInputElement))) {
         event.preventDefault()
-        searchField.current?.focus()
-        searchField.current?.select()
+        findGame()
       }
     }
     document.addEventListener('keydown', keydown)
     return () => document.removeEventListener('keydown', keydown)
-  }, [selection, update, cancelSelection])
+  }, [selection, update, cancelSelection, findGame])
 
   async function apply(action: () => Promise<void>) {
     setBusy(true)
@@ -165,40 +192,35 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
   function renderGame(game: Game, index: number) {
     const estimate = storyTime(game)
     const played = game.minutes > 0
-    const minutesLeft = played && timeLeft(game, times[game.title])
     const selected = selection?.has(game.id)
+    const showLeft = played && (left || order.value === 'remaining')
+    const minutesLeft = showLeft ? timeLeft(game, times[game.title]) : undefined
+    const minutes = minutesLeft ?? (played ? game.minutes : game.status !== 'Beaten' ? estimate : undefined)
+    const label = minutesLeft ? ' left' : played ? ' played' : ' story'
+    const time = minutes && (board ? duration(minutes) : compactTime(minutes))
     return (
       <motion.article layout="position" layoutDependency={index} key={game.id} className="game" data-selected={selected}>
         <button className="game-open" aria-label={(selection ? 'Select ' : 'Edit ') + game.title}
           aria-pressed={selected} onClick={() => choose(game)}>
-          <span className="poster" onPointerMove={board ? undefined : tiltCover}><Cover game={game}/></span>
+          <span className="poster" onPointerMove={board ? undefined : tiltCover}>
+            <Cover game={game}/>
+            {!board && !selection && (!!game.total || game.notes || game.review) && <span className="game-badges">
+              {!!game.total && <span title={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}>
+                <Trophy size={14}/>{game.earned ?? 0}/{game.total}
+              </span>}
+              {game.notes && <NotebookPen size={15} aria-label="Has notes"/>}
+              {game.review && <span><Star size={14}/>{game.review.rating}</span>}
+            </span>}
+          </span>
           <span className="title-line">
             <span className="game-title" title={game.title}>{game.title}</span>
-            <span className="platform">
-              <PlatformIcon platform={game.platform}/>{!board && <>
-                <span>{game.platform}</span>{game.genre && <span className="game-genre">{game.genre}</span>}
-              </>}
-            </span>
+            <span className="platform" title={game.platform}><PlatformIcon platform={game.platform}/></span>
           </span>
           {selection && <span className="checkmark">{selected && <Check size={15}/>}</span>}
         </button>
-        {!board && <div className="game-progress">
-          <span className="time" title={played ? 'Time played' : estimate ? 'Estimated main story length' : undefined}>
-            <Clock3 size={14}/>{played ? duration(game.minutes) + ' played' : estimate ? duration(estimate) + ' story' : 'Unplayed'}
-          </span>
-          {minutesLeft && <span className="time-left">~{duration(minutesLeft)} left</span>}
-          {(!!game.total || game.notes || game.review) && <span className="game-badges">
-            {!!game.total && <span className="trophies" title={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}>
-              <Trophy size={13}/>{game.earned ?? 0}/{game.total}
-            </span>}
-            {game.notes && <NotebookPen size={14} aria-label="Has notes"/>}
-            {game.review && <span className="stars"><Star size={13}/>{game.review.rating}</span>}
-          </span>}
-          {!!game.total && <progress className="achievement-meter" aria-label={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}
-            value={game.earned ?? 0} max={game.total}/>}
-        </div>}
-        {board && <span className="time">{(left || order.value === 'remaining') && minutesLeft
-          ? '~' + duration(minutesLeft) + ' left' : played ? duration(game.minutes) : estimate ? duration(estimate) + ' story' : 'Unplayed'}</span>}
+        <span className="time" title={minutes ? duration(minutes) + label : undefined}>
+          {time && (played && !minutesLeft ? time : time + label)}
+        </span>
         {selection ? <GameStatus status={game.status}/> :
           <StatusSelect className="quick-status" game={game} label={'Status of ' + game.title}
             value={game.statusMode === 'auto' ? 'auto' : game.status} disabled={busy}
@@ -207,15 +229,42 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
           </StatusSelect>}
         {!selection && !board && <button className="game-lists icon-btn" title="Add to list" aria-label={'Lists for ' + game.title}
           onClick={() => lists.open({type: 'assign', games: [game]})}><ListPlus size={17}/></button>}
-        {!selection && <button className="favorite" aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
+        {!selection && <button className="favorite" title={game.favorite ? "Remove from favorites" : "Add to favorites"} aria-label={'Favorite ' + game.title} aria-pressed={game.favorite}
           onClick={() => toggleFavorite(game)}>
           <FavoriteHeart active={game.favorite}/>
         </button>}
-        {board && !selection && <button className="hide-game" aria-label={'Hide ' + game.title}
-          title="Hide game" disabled={busy} onClick={() => apply(() => hide([game]))}><EyeOff size={16}/></button>}
+        {board && !selection && <button className="hide-game" aria-label={'Archive ' + game.title}
+          title="Archive game" disabled={busy} onClick={() => apply(() => hide([game]))}><Archive size={16}/></button>}
       </motion.article>
     )
   }
+
+  const cleanupButton = cleanUp && <button className="tool cleanup" onClick={cleanUp} aria-haspopup="dialog">
+    <BrushCleaning size={17}/>Clean up
+  </button>
+  const addButton = <button className="btn primary library-add" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
+
+  if (home) return <section className="collection home-shelves">
+    <Shelves games={games} featured={featured} edit={edit}>
+      <div className="shelf-actions">
+        <button className="tool" aria-label="Search games" title="Search games (/)" aria-keyshortcuts="/ Meta+k Control+k"
+          onClick={findGame}><Search size={18}/></button>
+        <button className="tool" onClick={browse}><LayoutGrid size={16}/>All games</button>
+        {addButton}
+      </div>
+    </Shelves>
+    <footer className="shelf-tools">
+      <button className="tool" onClick={() => lists.open(lists.views.length ? {type: 'browse'} : {type: 'edit'})}>
+        <Layers size={16}/>Lists
+      </button>
+      <button className="tool" onClick={importGames}><CloudDownload size={16}/>Import games</button>
+      {progress && <button className="tool" disabled={progress.busy} onClick={progress.sync}>
+        <RefreshCw size={16} className={progress.busy ? 'syncing' : ''}/>{progress.busy ? 'Syncing…' : 'Sync progress'}
+      </button>}
+      {cleanupButton}
+      {!!hiddenCount && <button className="tool" onClick={showHidden}><Archive size={16}/>Archive</button>}
+    </footer>
+  </section>
 
   const items = visible.slice(0, shown)
   const activeFilters = [platform, genre, left].filter(Boolean).length
@@ -228,80 +277,107 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
     <section className="collection">
       <div className="library-controls">
         <div className="collection-top">
-          <div className="library-heading">
-            <h2>Library <span aria-live="polite">
-              {visible.length}{visible.length !== source.length && <span> / {source.length}</span>}
-            </span></h2>
-            <ListsButton lists={lists}/>
+          {!!games.length && <button className="icon-btn home-link" aria-label="Back to shelves" title="Back to shelves" onClick={query.home}>
+            <ArrowLeft size={20}/>
+          </button>}
+          <h2>Library <span aria-live="polite">{visible.length}</span></h2>
+          <form className="search library-search" role="search" onSubmit={event => {
+            event.preventDefault()
+            searchField.current?.blur()
+            event.currentTarget.closest('.collection')?.scrollIntoView()
+          }}>
+            <Search size={16}/>
+            <input type="search" enterKeyHint="search" aria-label="Search games" aria-keyshortcuts="/ Meta+k Control+k"
+              placeholder="Search" value={search} ref={searchField}
+              onChange={event => update({q: event.target.value})} />
+            {search ? <button type="button" aria-label="Clear search" onClick={() => {update({q: ''}); searchField.current?.focus()}}>
+              <X size={16}/></button> : <kbd>{navigator.userAgent.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>}
+          </form>
+          <div className="library-actions">
+            {cleanupButton}
+            {addButton}
+            <Menu.Root modal={false}>
+              <Menu.Trigger ref={menuButton} className="tool more-actions" aria-label="Library actions" title="Library actions">
+                {progress?.busy ? <RefreshCw size={18} className="syncing"/> : <Ellipsis size={21}/>}
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner className="library-menu-position" align="end" sideOffset={6} collisionPadding={10}>
+                  <Menu.Popup className="library-menu dropdown-menu">
+                    <Menu.Item onClick={() => lists.open(lists.views.length ? {type: 'browse'} : {type: 'edit'})}>
+                      <Layers size={16}/>Lists
+                    </Menu.Item>
+                    {rules && !active && <Menu.Item onClick={() => lists.open({type: 'edit', rules, ids: visible.map(game => game.id)})}>
+                      <ListPlus size={16}/>Save as list
+                    </Menu.Item>}
+                    <Menu.Item disabled={!selection && (!visible.length || busy)}
+                      onClick={selection ? cancelSelection : () => setSelection(new Set())}>
+                      <SquareCheck size={16}/>{selection ? 'Cancel selection' : 'Select games'}
+                    </Menu.Item>
+                    <Menu.Item onClick={() => update({view: board ? 'all' : 'board'})}>
+                      {board ? <><LayoutGrid size={16}/>Cover view</> : <><Columns3 size={16}/>Board view</>}
+                    </Menu.Item>
+                    <Menu.Separator/>
+                    <Menu.Item onClick={importGames}><CloudDownload size={16}/>Import games</Menu.Item>
+                    {progress && <Menu.Item disabled={progress.busy} onClick={progress.sync}>
+                      <RefreshCw size={16}/>{progress.busy ? 'Syncing…' : 'Sync progress'}
+                    </Menu.Item>}
+                    {!!hiddenCount && <Menu.Item onClick={showHidden}>
+                      <Archive size={16}/>Archive <small className="push">{hiddenCount}</small>
+                    </Menu.Item>}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
           </div>
-          <div className="library-search">
-            <form className="search" role="search" onSubmit={event => {
-              event.preventDefault()
-              searchField.current?.blur()
-              event.currentTarget.closest('.collection')?.scrollIntoView()
-            }}>
-              <Search size={16}/>
-              <input type="search" enterKeyHint="search" aria-label="Search games" aria-keyshortcuts="/ Meta+k Control+k"
-                placeholder="Find a game" value={search} ref={searchField}
-                onChange={event => update({q: event.target.value})} />
-              {search ? <button type="button" aria-label="Clear search" onClick={() => {update({q: ''}); searchField.current?.focus()}}>
-                <X size={16}/></button> : <kbd>{navigator.userAgent.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>}
-            </form>
-            <Dropdown className="sort-games" label="Sort games" options={orders} value={order.value} onChange={sort => update({sort})}>
-              <ArrowDownWideNarrow size={17}/><span>{order.label}</span>
-            </Dropdown>
-            <button className="tool filters" aria-label="Filters" title="Filters" aria-expanded={filters}
-              onClick={() => setFilters(!filters)}><SlidersHorizontal size={17}/><span>Filters</span>{activeFilters || null}</button>
-          </div>
-          <div className="library-imports">
-            {progress && <button className="tool sync" aria-label={progress.busy ? 'Syncing progress' : 'Sync progress'}
-              title={'Sync progress from ' + progress.linked.join(' and ')} aria-busy={progress.busy}
-              disabled={progress.busy} onClick={progress.sync}>
-              <RefreshCw size={16}/><span>{progress.busy ? 'Syncing…' : 'Sync'}</span>
-            </button>}
-            <button className="tool import" aria-label="Import" title="Import games" onClick={importGames}>
-              <CloudDownload size={18}/><span>Import</span>
-            </button>
-          </div>
-          <button className="btn primary" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
         </div>
-        <ListBar lists={lists} visible={visible} filters={rules}/>
-        <div className="filter-slot" inert={!filters} aria-hidden={!filters}>
-          <div className="library-filters">
-            <PlatformSelect label="Platform" value={platform} choices={[...platformChoices].sort()} onChange={platform => update({platform})}/>
-            <Dropdown label="Genre or tag" value={genre} onChange={genre => update({genre})} options={genres}/>
-            <Dropdown label="Time left" value={left} options={timeOptions} onChange={left => update({left})}/>
-            <div className="filter-actions">
-              <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: '', left: ''})}>Reset</button>
-              {(hiddenCount > 0 || games.some(game => game.externalId)) && <button className="tool" onClick={showHidden}
-                title="Hidden games, archive and cleanup" aria-label="Hidden games, archive and cleanup">
-                <Archive size={16}/><span>{hiddenCount ? 'Hidden & archived' : 'Clean up'}</span>{hiddenCount || null}
-              </button>}
-            </div>
-          </div>
-        </div>
+        <ListBar lists={lists}/>
         <div className="library-tabs">
           <div className="scopes" role="group" aria-label="Filter by status">
             {scopes.map(({value, hint}) =>
-              <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}>
+              <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}
+                title={hint + (hint === '1' ? ' game' : ' games')}>
                 {scope === value && <ActiveMark group="library-status"/>}
-                {value}{value !== 'All' && hint !== '0' && <small>{hint}</small>}
+                {value === 'All' ? 'All games' : value}
               </button>
             )}
           </div>
-          <Dropdown label="Filter by status" className="mobile-status" value={scope} options={scopes} onChange={setScope}/>
-          <button className="tool" aria-label="Favorites" title="Favorites" aria-pressed={favorites}
-            onClick={() => update({favorites: favorites ? '' : '1'})}><Heart size={17} fill={favorites ? 'currentColor' : 'none'}/><span>Favorites</span></button>
-          <button className="tool" aria-label="Board" title="Group by status and drag games" aria-pressed={board}
-            onClick={() => update({view: board ? '' : 'board'})}><Columns3 size={16}/><span>Board</span></button>
-          <button className="tool" ref={selectButton} aria-label="Select games" title="Select games" aria-pressed={!!selection}
-            disabled={!selection && (!visible.length || busy)} onClick={selection ? cancelSelection : () => {
-              setFilters(false)
-              setSelection(new Set())
-            }}>
-            <SquareCheck size={17}/><span>Select games</span>
+          <Dropdown label="Filter by status" className="mobile-status" value={scope} options={scopes} onChange={setScope}>
+            {scope}
+          </Dropdown>
+          <button className="tool favorites" aria-label="Favorites" title="Favorites" aria-pressed={favorites}
+            onClick={() => update({favorites: favorites ? '' : '1'})}>
+            <Heart size={16} fill={favorites ? 'currentColor' : 'none'}/><span>Favorites</span>
+          </button>
+          <button className="tool filters" aria-label="Sort and filter" title="Sort and filter" aria-haspopup="dialog"
+            data-active={!!(activeFilters || order.value)} onClick={() => setFilters(true)}>
+            <SlidersHorizontal size={16}/><span>Sort & filter</span>{activeFilters || null}
           </button>
         </div>
+        {filters && <Modal close={() => setFilters(false)}>
+          <div className="stack library-filters">
+            <h2 id="dialog-title">Sort & filter</h2>
+            <div className="field">Sort by
+              <Dropdown label="Sort games" options={orders} value={order.value} onChange={sort => update({sort})}/>
+            </div>
+            <div className="field">Platform
+              <PlatformSelect label="Platform" value={platform} choices={[...platformChoices].sort()} onChange={platform => update({platform})}/>
+            </div>
+            <div className="field">Genre or tag
+              <Dropdown label="Genre or tag" value={genre} onChange={genre => update({genre})} options={genres}/>
+            </div>
+            <div className="field">Time left
+              <Dropdown label="Time left" value={left} options={timeOptions} onChange={left => update({left})}/>
+            </div>
+            <div className="row">
+              <button className="link" disabled={!activeFilters && !order.value} onClick={() => update({platform: '', genre: '', left: '', sort: ''})}>
+                Reset
+              </button>
+              <button className="btn primary push" onClick={() => setFilters(false)}>
+                Show {visible.length} {visible.length === 1 ? 'game' : 'games'}
+              </button>
+            </div>
+          </div>
+        </Modal>}
         {selection && <div className="bulk" role="group" aria-label="Bulk actions">
           <strong aria-live="polite">{selectedGames.length} selected</strong>
           <button autoFocus disabled={!visible.length || busy} onClick={() => setSelection(new Set(allSelected ? [] : visible.map(game => game.id)))}>
@@ -313,9 +389,9 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
             onClick={() => lists.open({type: 'assign', games: selectedGames, done: cancelSelection})}>
             <ListPlus size={16}/>Add to list
           </button>
-          <button className="btn bulk-hide" aria-label="Hide selected games" disabled={!selectedGames.length || busy}
+          <button className="btn bulk-hide" aria-label="Archive selected games" disabled={!selectedGames.length || busy}
             onClick={() => apply(() => hide(selectedGames))}>
-            <EyeOff size={15}/><span>Hide</span>
+            <Archive size={15}/><span>Archive</span>
           </button>
           <button className="icon-btn" aria-label="Cancel selection" title="Cancel selection"
             onClick={cancelSelection}><X size={16}/></button>
@@ -333,8 +409,8 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
           </> : games.length ? <><h3>No matching games</h3><button className="link" onClick={() => {
             update({q: '', platform: '', genre: '', left: '', status: '', favorites: ''})
           }}>Clear filters</button></> :
-            hiddenCount ? <><h3>All your games are hidden</h3>
-              <button className="link" onClick={showHidden}>View hidden and archived games</button></> :
+            hiddenCount ? <><h3>All your games are archived</h3>
+              <button className="link" onClick={showHidden}>Open archive</button></> :
             <><h3>Your library is empty</h3><p>Import your games from Steam or PlayStation, or add one to start.</p>
               <button className="btn primary" onClick={add}><Plus size={16}/>Add your first game</button></>}
         </div>

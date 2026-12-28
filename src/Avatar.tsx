@@ -9,7 +9,7 @@ import './avatar.css'
 
 const AvatarCrop = lazy(() => import('./AvatarCrop'))
 
-export function Avatar({user}: {user: User}) {
+export function Avatar({user}: {user: Pick<User, 'avatar' | 'name'>}) {
   const [missing, setMissing] = useState('')
   return (
     <span className="avatar">

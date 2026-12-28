@@ -1,0 +1,70 @@
+.game-row { padding-top: 17px; }
+.game-row + .game-row { margin-top: 8px; }
+.game-row header, .shelf-actions, .shelf-tools { display: flex; align-items: center; gap: 10px; }
+.game-row header { min-height: 38px; margin-bottom: 12px; }
+.game-row h2 { font-size: clamp(21px, 2.2cqw, 27px); letter-spacing: -.045em; }
+.shelf-actions { margin-left: auto; }
+.row-track { position: relative; }
+.game-row .shelf {
+  --columns: 6;
+  --gap: clamp(15px, 1.8cqw, 24px);
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% + var(--gap)) / var(--columns) - var(--gap));
+  gap: var(--gap);
+  padding: 10px 6px 16px;
+  margin: -4px -6px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 6px;
+}
+.game-row .shelf .game-open { grid-area: auto; scroll-snap-align: start; }
+.game-row .shelf .game-title { font-size: 15px; font-weight: 520; }
+.game-row .title-line { padding-inline: 1px; }
+.game-row .platform { opacity: .75; }
+.game-row .game-open:focus-visible { outline: 2px solid var(--rose); outline-offset: 3px; }
+.game-row .game-open:focus-visible .poster { border-color: var(--rose); }
+.row-arrow {
+  position: absolute;
+  top: calc(50% - 20px);
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  border-radius: 50%;
+  border: 1px solid #fff2;
+  background: #211b28f2;
+  color: #ffede5;
+  box-shadow: 0 3px 12px #090611aa;
+}
+.row-arrow:is(:hover, :focus-visible) { background: #493346; color: #ffc2af; }
+.row-arrow.next { right: -18px; }
+.row-arrow.previous { left: -20px; }
+.shelf-tools { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 15px; flex-wrap: wrap; }
+.shelf-tools .tool { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .game-row .shelf { scroll-behavior: smooth; }
+  .game-row .game-open { transition: translate .22s var(--settle); }
+  .game-row .game-open:is(:hover, :focus-visible) { translate: 0 -5px; }
+}
+@container (max-width: 1080px) { .game-row .shelf { --columns: 5; } }
+@container (max-width: 850px) { .game-row .shelf { --columns: 4; } }
+@container (max-width: 660px) {
+  .game-row .shelf { --columns: 3; }
+  .game-row .shelf .game-title { font-size: 14px; }
+  .game-row header { margin-bottom: 6px; }
+  .game-row { padding-top: 6px; }
+  .shelf-tools { gap: 4px; }
+}
+@container (max-width: 470px) {
+  .game-row .shelf { --columns: 2.35; }
+  .row-arrow { width: 34px; height: 34px; }
+  .row-arrow.next { right: -9px; }
+  .row-arrow.previous { left: -9px; }
+}
+@media (pointer: coarse) {
+  .row-arrow:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}

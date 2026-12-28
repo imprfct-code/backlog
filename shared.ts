@@ -60,6 +60,7 @@ export type FeedReview = {
   cover: string
   platform: Platform
   author: string
+  username: string
   text: string
   rating: number
   updatedAt: number
@@ -89,11 +90,11 @@ export type Game = GameInput & Progress & {
   createdAt: number
 }
 
-export function changeGameVisibility(game: Game, hidden: boolean, archived = false): Game {
+export function changeGameVisibility(game: Game, hidden: boolean): Game {
   return {
     ...game,
     hidden: hidden || undefined,
-    archived: (hidden && archived) || undefined,
+    archived: hidden || undefined,
     kept: !hidden || game.kept,
   }
 }

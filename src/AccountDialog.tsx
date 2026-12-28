@@ -110,7 +110,10 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
         {profile && <button type="button" className="link push" disabled={busy} onClick={quickStart}>Quick start</button>}
       </div>
       {profile && user && <>
-        <AvatarPicker user={user} games={games.filter(game => !game.hidden)} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
+        <div className="row">
+          <AvatarPicker user={user} games={games.filter(game => !game.hidden)} profiles={profiles} openImport={openImport} onAvatar={onAvatar}/>
+          <a className="link push" href={'/profile/' + user.username}>View profile</a>
+        </div>
         <div className="row">
           <strong>Connections</strong>
           <button type="button" className="link push" disabled={busy} onClick={openImport}>Connect or import</button>

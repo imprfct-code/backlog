@@ -74,7 +74,7 @@ export function Connection({source, profile, sync, games, busy, setBusy, onDisco
       </p>}
       {pending && <div className="disconnect" role="group" aria-label={'Disconnect ' + source}>
         {count ? <>
-          <p>Disconnect {source} and keep {imports}{hidden > 0 && ', including ' + hidden + ' hidden'}?</p>
+          <p>Disconnect {source} and keep {imports}{hidden > 0 && ', including ' + hidden + ' archived'}?</p>
           <button type="button" className="btn primary" disabled={busy} onClick={() => disconnect()}>
             {count === 1 ? 'Keep game' : 'Keep games'}
           </button>

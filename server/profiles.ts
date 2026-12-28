@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto'
+import type { Express } from 'express'
+import { z } from 'zod'
+import { defaultProfile, profileSections, scenes, showcaseLimit, type ProfileSettings } from '../profile.ts'
+import { resolveStatus, usernamePattern, type Game } from '../shared.ts'
+import { requireUser } from './auth.ts'
+import { avatarFor, decodeImage } from './avatars.ts'
+import type { Database } from './database.ts'
+
+const profileInput = z.strictObject({
+  headline: z.string().trim().max(80),
+  bio: z.string().trim().max(600),
+  accent: z.string().regex(/^#[0-9a-f]{6}$/i),
+  banner: z.enum([...scenes.map(scene => scene.id), 'custom']),
+  position: z.int().min(0).max(100),
+  image: z.string().optional(),
+  showAvatar: z.boolean(),
+  showPlaying: z.boolean(),
+  showTier: z.boolean(),
+  showcaseTitle: z.string().trim().max(50),
+  showcase: z.array(z.string().min(1).max(128)).max(showcaseLimit),
+  sections: z.array(z.enum(profileSections)).length(profileSections.length),
+}).refine(({showcase, sections}) => new Set(showcase).size === showcase.length && new Set(sections).size === sections.length)
+
+export function registerProfiles(app: Express, db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      settings TEXT NOT NULL,
+      avatar TEXT,
+      revision TEXT,
+      banner BLOB
+    )
+  `)
+  const reviews = `
+    SELECT json_extract(game, '$.title') AS title,
+           json_extract(game, '$.cover') AS cover,
+           json_extract(game, '$.platform') AS platform,
+           users.name AS author, users.username,
+           json_extract(game, '$.review.text') AS text,
+           json_extract(game, '$.review.rating') AS rating,
+           json_extract(game, '$.review.updatedAt') AS updatedAt
+    FROM visible_games JOIN users ON users.id = visible_games.user_id
+    WHERE json_extract(game, '$.review.isPublic') = 1`
+  const recent = ' ORDER BY updatedAt DESC, game_rowid DESC'
+  const feed = db.prepare(reviews + recent + ' LIMIT 50')
+  const byPlayer = db.prepare(reviews + ' AND users.id = ?' + recent)
+  const find = db.prepare(`
+    SELECT users.id, users.username, users.name, profiles.settings, profiles.avatar, profiles.revision,
+           tier_shares.share_id IS NOT NULL AS hasTier
+    FROM users LEFT JOIN profiles ON profiles.user_id = users.id
+               LEFT JOIN tier_shares ON tier_shares.user_id = users.id
+    WHERE username = ? COLLATE NOCASE
+  `)
+  const picks = db.prepare(`
+    SELECT visible_games.id, json_extract(game, '$.title') AS title, json_extract(game, '$.cover') AS cover,
+           json_extract(game, '$.platform') AS platform
+    FROM visible_games JOIN json_each(?) AS selected ON visible_games.id = selected.value
+    WHERE user_id = ? ORDER BY selected.key
+  `)
+  const inProgress = db.prepare('SELECT game FROM visible_games WHERE user_id = ? ORDER BY game_rowid DESC')
+
+  app.get('/api/feed', (_req, res) => {
+    res.json({reviews: feed.all()})
+  })
+
+  app.get('/api/public/profiles/:username', (req, res) => {
+    const username = String(req.params.username).toLowerCase()
+    const player = usernamePattern.test(username) && find.get(username)
+    const owner = player && player.id === res.locals.user?.id
+    const reviews = player ? byPlayer.all(player.id as string) : []
+    if (!player || (!owner && !player.settings && !player.hasTier && !reviews.length)) {
+      res.status(404).json({error: 'Profile not found.'})
+      return
+    }
+    const userId = player.id as string
+    const settings: ProfileSettings = player.settings ? JSON.parse(player.settings as string) : defaultProfile
+    const showcase = picks.all(JSON.stringify(settings.showcase), userId)
+    const playing = []
+    if (settings.showPlaying) {
+      for (const row of inProgress.iterate(userId)) {
+        const game = resolveStatus(JSON.parse(row.game as string) as Game)
+        if (game.status === 'Playing') playing.push({title: game.title, cover: game.cover, platform: game.platform})
+      }
+    }
+    const avatar = player.avatar && player.avatar === avatarFor(db, userId) ? String(player.avatar) : null
+    res.json({
+      name: player.name, username, hasTier: !!player.hasTier,
+      published: !!player.settings || !!player.hasTier || !!reviews.length,
+      avatar: avatar?.replace('/api/avatar/', '/api/public/profiles/' + username + '/avatar/'),
+      bannerUrl: player.revision ? '/api/public/profiles/' + username + '/banner/' + player.revision : undefined,
+      settings: {...settings, showAvatar: !!avatar, showcase: owner ? showcase.map(game => game.id) : []},
+      showcase: showcase.map(({title, cover, platform}) => ({title, cover, platform})),
+      playing, reviews,
+    })
+  })
+
+  const bannerImage = db.prepare(`
+    SELECT banner AS image FROM profiles JOIN users ON users.id = profiles.user_id
+    WHERE users.username = ? AND profiles.revision = ?
+  `)
+  const avatarImage = db.prepare(`
+    SELECT image FROM avatars JOIN profiles USING(user_id) JOIN users ON users.id = avatars.user_id
+    WHERE users.username = ? AND avatars.revision = ? AND profiles.avatar = '/api/avatar/' || avatars.revision
+  `)
+  app.get('/api/public/profiles/:username/:kind/:revision', (req, res) => {
+    const {username, kind, revision} = req.params
+    const read = kind === 'banner' ? bannerImage : kind === 'avatar' ? avatarImage : undefined
+    const row = read?.get(String(username), String(revision))
+    if (!row?.image) {
+      res.sendStatus(404)
+      return
+    }
+    res.type('image/jpeg').send(Buffer.from(row.image as Uint8Array))
+  })
+
+  app.put('/api/profile', requireUser, (req, res) => {
+    const {data} = profileInput.safeParse(req.body)
+    if (!data) {
+      res.status(400).json({error: 'Check your profile settings.'})
+      return
+    }
+    const {image, ...settings} = data
+    const userId = res.locals.user.id
+    const custom = settings.banner === 'custom'
+    const bytes = image && custom ? decodeImage(image, 2 * 1024 * 1024) : null
+    const existing = db.prepare('SELECT revision FROM profiles WHERE user_id = ?').get(userId)
+    if (custom && !bytes && (image !== undefined || !existing?.revision)) {
+      res.status(400).json({error: 'Choose a JPEG banner up to 2 MB.'})
+      return
+    }
+    if (picks.all(JSON.stringify(settings.showcase), userId).length !== settings.showcase.length) {
+      res.status(400).json({error: 'Choose games from your current library.'})
+      return
+    }
+    const avatar = settings.showAvatar ? avatarFor(db, userId) : null
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO profiles (user_id, settings, avatar) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, avatar = excluded.avatar
+      `).run(userId, JSON.stringify(settings), avatar)
+      if (bytes || !custom) {
+        db.prepare('UPDATE profiles SET revision = ?, banner = ? WHERE user_id = ?')
+          .run(bytes ? randomUUID() : null, bytes, userId)
+      }
+    })
+    res.sendStatus(204)
+  })
+
+  app.delete('/api/profile', requireUser, (_req, res) => {
+    db.prepare('DELETE FROM profiles WHERE user_id = ?').run(res.locals.user.id)
+    res.sendStatus(204)
+  })
+}

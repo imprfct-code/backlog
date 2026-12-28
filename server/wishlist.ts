@@ -78,7 +78,7 @@ export function registerWishlist(app: Express, db: Database) {
     for (const row of owned.iterate(userId)) {
       const game: Game = JSON.parse(row.game as string)
       if (sameGame(data, game)) {
-        res.status(409).json({ error: game.hidden ? 'Restore this game from Hidden first.' : 'This game is already in your library.' })
+        res.status(409).json({ error: game.hidden ? 'Restore this game from Archive first.' : 'This game is already in your library.' })
         return
       }
     }

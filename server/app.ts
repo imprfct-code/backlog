@@ -6,6 +6,7 @@ import { registerWishlist } from './wishlist.ts'
 import { registerLibrary } from './library.ts'
 import { registerLists } from './lists.ts'
 import { registerProfileAvatar } from './profileAvatar.ts'
+import { registerProfiles } from './profiles.ts'
 import { registerPlan } from './plan.ts'
 import { registerSearch } from './search.ts'
 import { registerTiers } from './tiers.ts'
@@ -50,7 +51,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   }))
   app.use(['/api/import', '/api/times', '/api/lists'], express.json({ limit: '12mb' }))
   app.use(['/api/tiers', '/api/games/status', '/api/games/visibility', '/api/games/delete'], express.json({ limit: '2mb' }))
-  app.use('/api/background', express.json({ limit: '3mb' }))
+  app.use(['/api/background', '/api/profile'], express.json({ limit: '3mb' }))
   app.use('/api/avatar', express.json({ limit: '400kb' }))
   app.use('/api', express.json())
 
@@ -62,6 +63,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   registerProfileAvatar(app, db)
   registerPlan(app, db)
   registerTiers(app, db)
+  registerProfiles(app, db)
   registerTimes(app, loadTimes)
   registerSearch(app, db)
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Unknown endpoint.' }) })

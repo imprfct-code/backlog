@@ -1,10 +1,7 @@
-.library-heading, .list-bar, .list-pins, .list-pins button, .list-covers, .list-progress {
+.list-bar, .list-pins, .list-pins button, .list-covers, .list-progress {
   display: flex;
   align-items: center;
 }
-.library-heading { gap: 12px; }
-.library-heading .tool.lists-button { background: var(--panel); border: 1px solid #32293a; }
-.lists-button svg:last-child { color: var(--muted); }
 .list-bar { gap: 6px; padding: 4px 0; }
 .list-pins {
   position: relative;
@@ -29,13 +26,12 @@
 .list-name { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-pins small { font-size: 12px; font-weight: 450; color: var(--muted); font-variant-numeric: tabular-nums; }
 .list-pins button:is(:hover,:focus-visible) { background: #241c2c; color: var(--ink); }
-.list-pins button.clear-list-filters { color: var(--muted); padding-left: 0; }
 .list-pins [aria-pressed=true], .list-pins [aria-pressed=true]:hover {
   background: #35222d;
   box-shadow: inset 0 0 0 1px #68404a;
   color: var(--rose);
 }
-.list-pins [aria-pressed=true] small, .collection .list-bar .save-list { color: var(--rose); }
+.list-pins [aria-pressed=true] small { color: var(--rose); }
 .list-covers { flex: none; isolation: isolate; padding-right: 2px; }
 .list-covers .mini { width: 19px; border-radius: 3px; box-shadow: 0 0 0 1.5px #1d1522; }
 .list-covers .mini + .mini { margin-left: -11px; rotate: 5deg; z-index: -1; }
@@ -49,7 +45,6 @@
 .list-bar .tool { flex: none; }
 .list-notice { margin: 0 0 16px; }
 @container (max-width: 900px) {
-  .library-heading { gap: 7px; }
   .list-bar .tool span { display: none; }
   .collection .list-bar .tool { min-width: 40px; min-height: 40px; }
   .list-pins button { padding: 4px 9px; }
@@ -65,10 +60,9 @@
   .list-bar[data-active=true] .list-pins button[aria-pressed=true] { flex-shrink: 1; }
   .list-progress { padding-inline: 6px; display: grid; gap: 5px; font-size: 11px; text-align: center; }
   .list-progress progress { width: 100%; }
-  .collection .lists-button { min-height: 36px; }
 }
 @container (max-width: 370px) {
-  .lists-button svg:last-child, .list-bar[data-active=true] .list-covers { display: none; }
+  .list-bar[data-active=true] .list-covers { display: none; }
   .list-pins button { gap: 6px; padding-inline: 7px; }
   .list-pins button > .lucide-wand-sparkles { display: none; }
 }

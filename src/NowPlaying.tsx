@@ -1,6 +1,5 @@
-import * as motion from 'motion/react-m'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Clock3, Play, Plus, Shuffle } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ChevronRight, Clock3, Play, Plus, Shuffle } from 'lucide-react'
 import { SceneDetails } from './SceneDetails'
 import type { CatalogGame, Game, GameTimes } from '../shared'
 import { Cover, Modal, PlatformIcon, tiltCover } from './ui'
@@ -14,6 +13,8 @@ type Props = {
   discover: boolean
   featured: CatalogGame[]
   upNext?: Game
+  playingId?: string
+  selectPlaying: (id: string) => void
   open: (game: Game | CatalogGame) => void
   start: (game: Game) => Promise<void>
   add: () => void
@@ -30,65 +31,49 @@ export function Landscape({url, isDusk}: {url: string, isDusk: boolean}) {
   )
 }
 
-function PlayingShelf({games, times, open, choose}: Pick<Props, 'games' | 'times' | 'open'> & {choose: ReactNode}) {
-  const shelf = useRef<HTMLDivElement>(null)
-  const [back, setBack] = useState(false)
-  const [forward, setForward] = useState(false)
-
-  function measure() {
-    const rail = shelf.current
-    if (!rail) return
-    setBack(rail.scrollLeft > 1)
-    setForward(rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 1)
-  }
-
-  useEffect(() => {
-    const observer = new ResizeObserver(measure)
-    observer.observe(shelf.current!)
-    return () => observer.disconnect()
-  }, [games.length])
-
-  function scroll(direction: number) {
-    const rail = shelf.current
-    if (!rail || rail.children.length < 2) return
-    const first = rail.children[0].getBoundingClientRect()
-    const second = rail.children[1].getBoundingClientRect()
-    rail.scrollBy({left: direction * (second.left - first.left)})
-  }
+function PlayingShelf({games, times, open, choose, playingId, selectPlaying}: Pick<Props, 'games' | 'times' | 'open' | 'playingId' | 'selectPlaying'> & {choose: ReactNode}) {
+  const game = games.find(item => item.id === playingId) ?? games[0]
+  const left = timeLeft(game, times[game.title])
 
   return <>
-    <div className="playing-heading">
-      <h1>Now playing</h1>
-      {choose}
-      {(back || forward) && <div className="shelf-arrows">
-        <button className="icon-btn" aria-label="Previous game" disabled={!back} onClick={() => scroll(-1)}><ChevronLeft size={18}/></button>
-        <button className="icon-btn" aria-label="Next game" disabled={!forward} onClick={() => scroll(1)}><ChevronRight size={18}/></button>
-      </div>}
+    <button className="case poster" key={game.id} onPointerMove={tiltCover}
+      onClick={() => open(game)} aria-label={'Open ' + game.title}>
+      <Cover game={game}/>
+    </button>
+    <div className="spotlight-text">
+      <div className="feature-label">Now playing</div>
+      <h1 key={game.id}><button onClick={() => open(game)}>{game.title}</button></h1>
+      <p className="feature-meta">
+        <span><PlatformIcon platform={game.platform}/>{game.platform}</span>
+        {!!game.minutes && <span>{duration(game.minutes)} played</span>}
+        {!!left && <span>~{duration(left > 90 ? Math.round(left / 60) * 60 : left)} left</span>}
+      </p>
+      <div className="playing-picks" role="group" aria-label="Choose a game in progress"
+        onKeyDown={event => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          const current = event.target
+          if (!(current instanceof HTMLButtonElement)) return
+          event.preventDefault()
+          const next = event.key === 'ArrowRight' ? current.nextElementSibling : current.previousElementSibling
+          if (next instanceof HTMLButtonElement && next.hasAttribute('aria-pressed')) {
+            next.focus()
+            next.click()
+          }
+        }}>
+        {games.length > 1 && games.map(item =>
+          <button key={item.id} className="mini" aria-pressed={game === item} title={item.title + ' · ' + item.platform}
+            aria-label={'Show ' + item.title + ' on ' + item.platform}
+            onClick={() => selectPlaying(item.id)}>
+            <Cover game={item}/>
+          </button>
+        )}
+        {choose}
+      </div>
     </div>
-    <motion.div layoutScroll className="playing-games" ref={shelf} onScroll={measure}>
-      {games.map(game => {
-        const left = timeLeft(game, times[game.title])
-        const played = duration(game.minutes) + ' played'
-        const remaining = left && '~' + duration(left > 90 ? Math.round(left / 60) * 60 : left) + ' left'
-        return <motion.button layout="position" className="playing-game" key={game.id} title={game.title}
-          aria-label={['Open ' + game.title, game.platform, played, remaining].filter(Boolean).join(', ')} onClick={() => open(game)}>
-          <span className="case poster" onPointerMove={tiltCover}><Cover game={game}/></span>
-          <span className="playing-title">{game.title}</span>
-          <span className="feature-meta">
-            <span><PlatformIcon platform={game.platform}/><span className="platform-name">{game.platform}</span></span>
-            <span><Clock3 size={14}/>{played}</span>
-          </span>
-          {left && <span className="playing-progress" title={'Estimated time left for the main story: ' + duration(left)}>
-            <span><span style={{width: game.minutes / (game.minutes + left) * 100 + '%'}}/></span>
-            {remaining}
-          </span>}
-        </motion.button>
-      })}
-    </motion.div>
   </>
 }
 
-export function NowPlaying({games, times, discover, featured, upNext, open, start, add, demo}: Props) {
+export function NowPlaying({games, times, discover, featured, upNext, playingId, selectPlaying, open, start, add, demo}: Props) {
   const [query, setQuery] = useState<string>()
   const [shown, setShown] = useState(80)
   const [cursor, setCursor] = useState(() => Date.parse(localDate()) / 86_400_000)
@@ -114,12 +99,12 @@ export function NowPlaying({games, times, discover, featured, upNext, open, star
   }
 
   const choose = playing.length < games.length ?
-    <button className="choose" aria-label="Choose game" onClick={() => {setQuery('');setError('');setShown(80)}}><Plus size={15}/><span>Choose<span> game</span></span></button>
+    <button className="choose" title="Choose game" aria-label="Choose game" onClick={() => {setQuery('');setError('');setShown(80)}}><Plus size={15}/><span>Choose<span> game</span></span></button>
     : <button className="btn" onClick={add}><Plus size={15}/>Add game</button>
 
   return (
     <section className={showPlaying ? 'spotlight playing' : 'spotlight'} aria-label={discover ? 'Featured games' : 'Now playing'}>
-      {showPlaying ? <PlayingShelf games={playing} open={open} times={times} choose={choose}/> : <>
+      {showPlaying ? <PlayingShelf games={playing} open={open} times={times} choose={choose} playingId={playingId} selectPlaying={selectPlaying}/> : <>
         {active && <button className="case poster" key={activeKey} onPointerMove={tiltCover}
           onClick={() => open(active)} aria-label={'Open ' + active.title}>
           <Cover game={active}/>

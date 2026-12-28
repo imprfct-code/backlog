@@ -5,7 +5,6 @@ main:has(.board-scroll) { padding-bottom: 0; }
   flex-direction: column;
   max-height: max(440px, 100dvh - var(--mobile-nav-height, 0px) - var(--board-footer));
 }
-.collection:has(.board-scroll):has(.filter-slot:not([inert])) { min-height: 540px; }
 .collection:has(.board-scroll) .library-controls { flex: none; position: relative; top: auto; }
 main:has(.clear-samples) .collection:has(.board-scroll) { --board-footer: 56px; }
 main:has(.board-scroll) .clear-samples { height: 48px; margin: 0 auto; }

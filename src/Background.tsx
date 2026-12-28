@@ -2,15 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { Check, ImageIcon, Upload, X } from 'lucide-react'
 import { api } from './api'
+import { scenes } from '../profile'
 import './background.css'
 
-const scenes = [
-  { id: 'dusk', name: 'Dusk', url: '/dusk.webp' },
-  { id: 'night', name: 'Night', url: '/backgrounds/night.webp' },
-  { id: 'coast', name: 'Coast', url: '/backgrounds/coast.webp' },
-  { id: 'forest', name: 'Forest', url: '/backgrounds/forest.webp' },
-  { id: 'plain', name: 'Plain black', url: '' },
-]
 const guestKey = 'backlog.guest.background'
 const jpeg = 'data:image/jpeg;base64,'
 const endpoint = '/api/background'
@@ -37,7 +31,7 @@ function imageUrl(value: string | null, guest: boolean) {
   throw new Error('Invalid background')
 }
 
-async function compress(file: File) {
+export async function compress(file: File) {
   if (!/^image\/(jpeg|png|webp|avif|gif)$/.test(file.type)) {
     throw new Error('Choose a JPEG, PNG, WebP, AVIF or GIF image')
   }

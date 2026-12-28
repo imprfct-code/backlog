@@ -1,4 +1,4 @@
-dialog:has(.game-editor, .game-search) { width: min(494px, calc(100% - 32px)); }
+dialog:has(.game-editor, .game-search, .game-preview) { width: min(494px, calc(100% - 32px)); }
 .game-editor [hidden] { display: none; }
 .game-editor, .game-editor > .stack { grid-template-columns: minmax(0, 1fr); }
 .game-editor .pair { align-items: end; }
@@ -237,4 +237,13 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
   .game-editor > fieldset.stack { grid-template-columns: 2fr 3fr; gap: 10px 18px; }
   .game-editor > fieldset.stack > label { grid-area: 1 / 2 / 3; }
   .game-editor > fieldset.stack > :last-child { grid-column: 1 / -1; }
+}
+
+.game-preview .editor-heading > div:last-child { display: grid; gap: 6px; }
+.game-preview h2 { overflow-wrap: anywhere; font-size: clamp(21px, 5vw, 28px); }
+.game-preview > p[dir] { white-space: pre-wrap; max-height: 22dvh; overflow: auto; }
+.game-preview .favorite { flex: none; }
+@media (max-width: 370px) {
+  .game-preview > .row { gap: 5px; }
+  .game-preview .btn { padding-inline: 8px; }
 }

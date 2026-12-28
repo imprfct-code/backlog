@@ -101,7 +101,7 @@ function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game 
 }
 
 function rarelyPlayed(game: Game, times?: TimeIndex) {
-  if (!game.externalId || game.archived || game.detached || game.kept || game.statusMode !== 'auto' ||
+  if (!game.externalId || game.hidden || game.detached || game.kept || game.statusMode !== 'auto' ||
       game.favorite || game.notes || game.review || game.minutes > 180) return false
   if (game.lastPlayed && Date.now() - game.lastPlayed < 90 * 86_400_000) return false
   // Trophy-only exports don't tell us how long someone played.
@@ -115,6 +115,8 @@ function rarelyPlayed(game: Game, times?: TimeIndex) {
 function protectedGames(db: Database, userId: string) {
   const ids = new Set(readLists(db, userId).flatMap(list => list.ids))
   for (const step of storedPlan(db, userId)?.steps ?? []) ids.add(step.id)
+  const profile = db.prepare('SELECT settings FROM profiles WHERE user_id = ?').get(userId)
+  if (profile) for (const id of JSON.parse(profile.settings as string).showcase) ids.add(id)
   const avatar = db.prepare('SELECT game_id FROM avatars WHERE user_id = ?').get(userId)
   if (typeof avatar?.game_id === 'string') ids.add(avatar.game_id)
   const tier = db.prepare('SELECT rows FROM tier_lists WHERE user_id = ?').get(userId)
@@ -192,8 +194,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     for (const row of platformGames.iterate(userId, game.platform)) {
       const existing = readGame(row)
       if (existing.id === game.id || !sameGame(existing, game)) continue
-      if (existing.archived) return 'Restore this game from Archive first.'
-      if (existing.hidden) return 'Restore this game from Hidden first.'
+      if (existing.hidden) return 'Restore this game from Archive first.'
       return 'This game is already in your library on ' + game.platform + '.'
     }
   }
@@ -202,24 +203,6 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     upsert.run(userId, game.id, JSON.stringify(game))
     removeOwnedWish(db, userId, game)
   }
-
-  const feed = db.prepare(`
-    SELECT json_extract(game, '$.title') AS title,
-           json_extract(game, '$.cover') AS cover,
-           json_extract(game, '$.platform') AS platform,
-           users.name AS author,
-           json_extract(game, '$.review.text') AS text,
-           json_extract(game, '$.review.rating') AS rating,
-           json_extract(game, '$.review.updatedAt') AS updatedAt
-    FROM visible_games JOIN users ON users.id = visible_games.user_id
-    WHERE json_extract(game, '$.review.isPublic') = 1
-    ORDER BY updatedAt DESC, game_rowid DESC
-    LIMIT 50
-  `)
-
-  app.get('/api/feed', (_req, res) => {
-    res.json({ reviews: feed.all() })
-  })
 
   app.get('/api/games', requireUser, (_req, res) => {
     const userId = res.locals.user.id
@@ -379,7 +362,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     const userId = res.locals.user.id
     const changed = withSelection(userId, new Set(data.ids), (owner, games) => {
       for (const game of games) {
-        const updated = changeGameVisibility(game, data.hidden, data.archived)
+        const updated = changeGameVisibility(game, data.hidden)
         upsert.run(owner, game.id, JSON.stringify(updated))
       }
     })
@@ -502,7 +485,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
       const games = gamesFor(userId, platform)
       const imported = indexImports(platform, games, incoming)
       const wished = lookup(readWishlist(db, userId))
-      const archivedTitles = new Set(games.filter(game => game.archived).map(game => titleKey(game.title)))
+      const archivedTitles = new Set(games.filter(game => game.hidden).map(game => titleKey(game.title)))
       const manual = new Map(games.filter(game => !game.externalId).map(game => [titleKey(game.title), game]))
       for (const item of incoming) {
         const key = titleKey(item.title)
@@ -516,7 +499,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
         if (!previous) {
           if (wished(game)) game.kept = true
           if (data.archive && rarelyPlayed(game, index?.times)) {
-            game = changeGameVisibility(game, true, true)
+            game = changeGameVisibility(game, true)
             archived++
           } else added++
         } else if (!previous.externalId) {
