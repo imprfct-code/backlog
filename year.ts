@@ -19,9 +19,10 @@ export function gameOfYear(games: YearGame[], pick: string | null) {
 }
 
 export function yearGames(library: Iterable<Game>, year: number) {
+  const now = Date.now()
+  if (year > new Date(now).getUTCFullYear()) return []
   const selected = new Map<string, YearGame>()
   const prefix = year + '-'
-  const now = Date.now()
   for (const game of library) {
     if (game.hidden || game.archived) continue
     const months = {...game.activity}

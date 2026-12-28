@@ -11,6 +11,27 @@ import './year.css'
 export const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
 
+function yearArt(year: number) {
+  const scene = ['orbit', 'lanterns', 'aurora'][year % 3]
+  return {backgroundImage: 'url(/backgrounds/' + scene + '.webp)'}
+}
+
+export function ChallengeBanner({year, goal, player, children}: {
+  year: number, goal?: number | null, player?: ReactNode, children?: ReactNode
+}) {
+  return <header className="year-art year-challenge" style={yearArt(year)}>
+    <h2>Year Challenge<strong>{year}</strong></h2>
+    <img src="/challenge-cup.svg" className="challenge-cup" alt=""/>
+    <div className="challenge-content">
+      {goal && <p className="challenge-promise">
+        {player ? <>{player} will finish</> : 'I’ll finish'} <b>{goal} {goal === 1 ? 'game' : 'games'}</b>
+      </p>}
+      {children}
+      <p className="challenge-start">Starts January 1, {year} · 00:00 UTC</p>
+    </div>
+  </header>
+}
+
 function summarize(games: YearGame[], month?: number) {
   let minutes = 0
   let earned = 0
@@ -83,11 +104,10 @@ export function YearRecap({year, games, username, published, goal, pick, choose,
   const favorite = gameOfYear(games, pick ?? null)
   const ranked = full.titles.map(item => item.game)
   const highlights = favorite ? [favorite, ...ranked.filter(game => game !== favorite)] : ranked
-  const scene = ['orbit', 'lanterns', 'aurora'][year % 3]
   const owner = username ? '@' + username + '’s' : demo ? 'Demo' : 'Your'
 
   return <article className="year-recap">
-    <header className="year-art" style={{backgroundImage: 'url(/backgrounds/' + scene + '.webp)'}}>
+    <header className="year-art" style={yearArt(year)}>
       <h2>
         {published ? <a href={'/profile/' + username}>{owner}</a> : owner} year in games
         <strong>{year}</strong>
@@ -111,10 +131,13 @@ export function YearRecap({year, games, username, published, goal, pick, choose,
 
     {(goal || actions) && <div className="year-progress">
       {goal && <div className="year-goal">
-        <div className="row"><Trophy size={19}/><strong>{full.finished} of {goal} games finished</strong>
+        <div className="row">
+          {full.finished >= goal ? <img src="/challenge-cup.svg" width={26} alt=""/> : <Trophy size={19}/>}
+          <strong>Year Challenge</strong>
           <span className="push">{full.finished >= goal ? 'Goal reached!' : goal - full.finished + ' to go'}</span>
         </div>
-        <progress aria-label="Yearly goal" value={Math.min(full.finished, goal)} max={goal}/>
+        <progress aria-label="Year Challenge" value={Math.min(full.finished, goal)} max={goal}/>
+        <p>{full.finished} of {goal} {goal === 1 ? 'game' : 'games'} finished</p>
       </div>}
       {actions}
     </div>}
@@ -157,7 +180,9 @@ export function PublicYear({id}: {id: string}) {
       <a className="brand" href="/"><img src="/mark.svg" width={32} alt=""/>backlog</a>
       <a className="row link push" href="/statistics">Your year <ArrowRight size={16}/></a>
     </div>
-    {recap ? <YearRecap {...recap}/> : error ? <div className="empty stack" role="alert">
+    {recap && recap.year > new Date().getUTCFullYear() ? <ChallengeBanner year={recap.year} goal={recap.goal}
+      player={recap.published ? <a href={'/profile/' + recap.username}>@{recap.username}</a> : '@' + recap.username}/>
+      : recap ? <YearRecap {...recap}/> : error ? <div className="empty stack" role="alert">
       <h2>{error}</h2><button className="btn" onClick={() => location.reload()}>Try again</button>
     </div> : <Skeleton view="Statistics"/>}
   </main>

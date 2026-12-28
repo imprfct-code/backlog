@@ -28,14 +28,19 @@ export default function Statistics({games, times, query, edit, view, ...owner}: 
     }
   }, [today])
   const current = today.getUTCFullYear()
-  const years = Array.from({length: current - 1969}, (_, i) => String(current - i))
+  const next = current + 1
+  const years = Array.from({length: next - 1970 + 1}, (_, i) => String(next - i))
   const selected = query.params.get('year') ?? (query.params.has('platform') ? 'all' : '')
   const year = years.includes(selected) ? Number(selected) : current
+  const select = (value: string) => query.update({year: value, platform: ''})
   const period = <Dropdown label="Statistics period" className="stats-period"
-    options={[{label: 'All time', value: 'all'}, ...years.map(value => ({value, label: value}))]}
-    value={selected === 'all' ? 'all' : String(year)} onChange={value => query.update({year: value, platform: ''})}/>
+    options={[{label: 'All time', value: 'all'}, ...years.map(value => ({
+      value, label: value, hint: value === String(next) ? 'Year Challenge' : undefined,
+    }))]}
+    value={selected === 'all' ? 'all' : String(year)} onChange={select}/>
   if (selected !== 'all') return <YearInGames key={year} {...owner} games={games} year={year} period={period}
-    monthCount={year === current ? today.getUTCMonth() + 1 : 12}/>
+    openChallenge={year === current && today.getUTCMonth() === 11 ? () => select(String(next)) : undefined}
+    monthCount={year > current ? 0 : year === current ? today.getUTCMonth() + 1 : 12}/>
   const platforms = [...new Set(games.map(game => game.platform))].sort()
   const platform = platforms.find(name => name === query.params.get('platform')) ?? ''
   const library = platform ? games.filter(game => game.platform === platform) : games

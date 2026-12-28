@@ -36,6 +36,47 @@
   color: transparent;
   filter: drop-shadow(0 .025em #602b54);
 }
+.year-challenge { min-height: 39cqw; row-gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.challenge-cup {
+  position: absolute;
+  top: 50%;
+  right: 8%;
+  translate: 0 -50%;
+  width: 32%;
+  filter: drop-shadow(0 10px 0 #160d3077) drop-shadow(0 0 36px #ffbd5370);
+}
+.challenge-content { display: grid; justify-items: start; gap: 18px; max-width: 58%; }
+.challenge-content .skeleton { width: min(290px, 100%); min-height: 105px; }
+.challenge-content .btn, .challenge-buttons button { min-height: 44px; }
+.challenge-content .muted, .challenge-start { color: #d6cbdf; font-size: 13px; }
+.challenge-promise { font-size: clamp(20px, 2.5cqw, 30px); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.challenge-promise b { color: #ffcf81; }
+.challenge-note { margin-top: 18px; }
+.challenge-note b { font-weight: 520; color: #ded5e6; }
+.challenge-amount { font-size: clamp(16px, 1.8cqw, 22px); letter-spacing: -.025em; gap: 14px; }
+.challenge-stepper {
+  gap: 0;
+  background: #130e20eb;
+  border: 1px solid #ffe2ba5e;
+  border-radius: 12px;
+}
+.challenge-stepper button { display: grid; place-items: center; width: 44px; height: 46px; border-radius: 12px; color: var(--rose); }
+.challenge-stepper button:enabled:hover { background: #ffffff12; }
+.challenge-stepper input {
+  appearance: textfield;
+  width: 3em;
+  text-align: center;
+  padding: 5px 0;
+  font-size: 22px;
+  font-weight: 700;
+  background: none;
+  border: none;
+}
+.challenge-stepper input::-webkit-inner-spin-button { appearance: none; }
+.challenge-stepper:focus-within { border-color: var(--rose); }
+.challenge-buttons { gap: 20px; flex-wrap: wrap; font-size: 13px; }
+.challenge-buttons .btn { padding-inline: 22px; font-size: 14px; }
+dialog .challenge-amount { justify-content: space-between; flex-wrap: wrap; font-size: 15px; }
 .year-covers {
   position: absolute;
   inset: 0 4% 0 auto;
@@ -89,6 +130,8 @@ button.year-award::after { content: ""; position: absolute; inset: -9px 0; }
 .year-goal strong { font-weight: 580; }
 .year-goal svg { color: #ffc077; }
 .year-goal .push { color: var(--muted); font-size: 13px; }
+.year-goal img ~ .push { color: #ffd28b; }
+.year-goal p { margin-top: 6px; font-size: 13px; color: #d7cadf; }
 .year-goal progress {
   width: 100%;
   height: 6px;
@@ -103,10 +146,12 @@ button.year-award::after { content: ""; position: absolute; inset: -9px 0; }
 .year-goal progress::-webkit-progress-bar { background: transparent; }
 .year-goal progress::-webkit-progress-value { background: linear-gradient(90deg, var(--rose), #ffc383); }
 .year-goal progress::-moz-progress-bar { background: linear-gradient(90deg, var(--rose), #ffc383); }
-.year-actions { gap: 24px; flex-shrink: 0; }
+.year-actions { gap: 24px; flex-shrink: 0; flex-grow: 1; }
 .year-goal + .year-actions { margin-left: auto; }
 .year-actions button, .year-shelf button.push { min-height: 40px; color: #d7cadf; gap: 7px; }
 .year-actions button svg, .year-actions button:hover, .year-shelf button[aria-pressed=true] { color: var(--rose); }
+.year-actions .next-challenge, .year-actions .next-challenge svg { color: #ffd28b; }
+.year-actions .next-challenge { margin-left: auto; }
 .year-empty { text-align: center; padding: 60px 0; }
 .year-empty h3 { margin-bottom: 8px; }
 .year-activity, .year-shelf { margin-top: clamp(24px, 3cqw, 40px); }
@@ -176,6 +221,9 @@ button.year-award::after { content: ""; position: absolute; inset: -9px 0; }
   .year-art { padding-inline: 4cqw; }
   .year-totals { gap: 2cqw; font-size: 11px; }
   .year-covers { right: 2%; }
+  .year-progress:has(.next-challenge) { align-items: stretch; flex-direction: column; gap: 9px; }
+  .year-progress:has(.next-challenge) .year-goal { width: 100%; }
+  .year-goal + .year-actions { margin-left: 0; }
 }
 @container (max-width: 725px) {
   .year-art { min-height: 40cqw; padding: 6cqw; }
@@ -186,7 +234,10 @@ button.year-award::after { content: ""; position: absolute; inset: -9px 0; }
   .year-totals b { font-size: 4.6cqw; }
   .year-progress { align-items: stretch; flex-direction: column; gap: 9px; padding: 14px 0; }
   .year-goal { width: 100%; }
-  .year-goal + .year-actions { margin: 0; }
+  .year-challenge { row-gap: 6cqw; }
+  .challenge-content { max-width: none; }
+  .challenge-cup { top: 5cqw; right: 5%; width: 32%; translate: 0; }
+  .challenge-amount { gap: 9px; }
   .year-games { grid-template-columns: repeat(4, 1fr); gap: 18px 12px; }
   .year-months button { font-size: 12px; }
 }
@@ -198,13 +249,26 @@ button.year-award::after { content: ""; position: absolute; inset: -9px 0; }
   .year-totals { gap: 1cqw; justify-content: space-between; font-size: max(10px, 3cqw); margin-top: 10cqw; }
   .year-totals b { font-size: 5cqw; }
   .year-goal { font-size: 14px; }
-  .year-actions { justify-content: space-between; }
+  .year-actions { justify-content: space-between; flex-wrap: wrap; row-gap: 0; }
+  .year-actions .next-challenge { width: 100%; min-height: 44px; }
+  .year-actions .next-challenge svg:last-child { margin-left: auto; }
+  .year-challenge { row-gap: 11cqw; }
+  .year-challenge::before { background: linear-gradient(transparent, #0c081be8 64%), linear-gradient(90deg, #100c207d, transparent); }
+  .challenge-cup { top: 4cqw; width: 36%; }
+  .challenge-content { justify-items: center; }
+  .challenge-form { justify-items: center; width: 100%; }
+  .challenge-buttons { justify-content: center; gap: 12px; }
+  .challenge-buttons .btn:only-child { width: 100%; }
+  .challenge-amount { font-size: clamp(14px, 4.6cqw, 18px); gap: 2cqw; }
+  .challenge-stepper input { font-size: 20px; }
   .year-games { grid-template-columns: repeat(3, 1fr); gap: 16px 10px; }
   .year-game .game-title { font-size: 13px; }
   .year-months button { font-size: clamp(10px, 3.2cqw, 12px); }
   .year-months i { border-radius: 4px 4px 1px 1px; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .challenge-cup { animation: lift-cup .65s var(--settle); }
+  @keyframes lift-cup { from { opacity: 0; transform: translateY(18%) rotate(-8deg); } }
   .year-covers { animation: enter .55s var(--settle); }
   .year-covers .poster { transition: transform .25s var(--settle); }
   .year-months i { transform-origin: bottom; animation: grow-month .5s var(--settle); }

@@ -11,7 +11,7 @@ const change = z.union([
   z.strictObject({pick: z.string().trim().min(1).max(256).nullable()}),
   z.strictObject({shared: z.boolean()}),
 ])
-const yearInput = z.coerce.number().int().min(1970).refine(year => year <= new Date().getUTCFullYear())
+const yearInput = z.coerce.number().int().min(1970).refine(year => year <= new Date().getUTCFullYear() + 1)
 
 export function registerYears(app: Express, db: Database) {
   db.exec(`
@@ -42,14 +42,19 @@ export function registerYears(app: Express, db: Database) {
     const {data} = change.safeParse(req.body)
     if (!data) return res.status(400).json({error: 'Check your year settings.'})
     const {user, year} = res.locals
+    const upcoming = year > new Date().getUTCFullYear()
+    if (upcoming && 'pick' in data) return res.status(400).json({error: 'This year has not started yet.'})
     const updated = db.transaction(() => {
       const current = settings(user.id, year)
+      if (upcoming && 'shared' in data && data.shared && !current.goal) return
       const next = 'shared' in data
         ? {...current, shareId: data.shared ? current.shareId ?? randomUUID() : null}
         : {...current, ...data}
+      if (upcoming && !next.goal) next.shareId = null
       save.run(user.id, year, next.goal, next.pick, next.shareId)
       return next
     })
+    if (!updated) return res.status(400).json({error: 'Set a goal before sharing your challenge.'})
     res.json(updated)
   }).get((_req, res) => {
     res.json(settings(res.locals.user.id, res.locals.year))

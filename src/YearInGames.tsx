@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Check, CirclePlus, Copy, Crown, ExternalLink, Link2, Pencil, Share2, Target } from 'lucide-react'
+import { ArrowRight, Check, CirclePlus, Copy, Crown, ExternalLink, Link2, Minus, Pencil, Plus, Share2, Target, Trophy } from 'lucide-react'
 import type { Game, GameChanges } from '../shared'
 import { gameOfYear, privateYear, yearGames, type YearGame, type YearSettings } from '../year'
 import { api } from './api'
@@ -7,7 +7,7 @@ import { Dropdown } from './Dropdown'
 import { matchesTitle } from './games'
 import { Skeleton } from './Skeleton'
 import { Cover, Modal } from './ui'
-import { months, YearRecap } from './YearRecap'
+import { ChallengeBanner, months, YearRecap } from './YearRecap'
 
 export type YearProps = {
   games: Game[]
@@ -16,7 +16,40 @@ export type YearProps = {
   update: (game: Game, changes: GameChanges) => Promise<void>
 }
 
-type Props = YearProps & {year: number, monthCount: number, period: ReactNode}
+type Props = YearProps & {year: number, monthCount: number, period: ReactNode, openChallenge?: () => void}
+
+function GoalForm({goal, busy, upcoming, shared, save, cancel}: {
+  goal: number | null, busy: boolean, upcoming: boolean, shared: boolean,
+  save: (goal: number | null) => void, cancel: () => void
+}) {
+  const [count, setCount] = useState(String(goal ?? 12))
+  const value = Number(count)
+  function step(by: number) {
+    setCount(String(Math.max(1, Math.min(9999, Math.round(value) + by))))
+  }
+
+  return <form className="stack challenge-form" onSubmit={event => {
+    event.preventDefault()
+    save(value)
+  }}>
+    <div className="row challenge-amount">
+      {upcoming ? 'I’ll finish' : 'Games to finish'}
+      <div className="row challenge-stepper">
+        <button type="button" aria-label="One fewer game" disabled={busy || value <= 1} onClick={() => step(-1)}><Minus size={18}/></button>
+        <input aria-label="Games to finish" type="number" inputMode="numeric" min={1} max={9999} required disabled={busy}
+          value={count} onChange={event => setCount(event.target.value)} onFocus={event => event.target.select()}/>
+        <button type="button" aria-label="One more game" disabled={busy || value >= 9999} onClick={() => step(1)}><Plus size={18}/></button>
+      </div>
+      {upcoming && (value === 1 ? 'game' : 'games')}
+    </div>
+    <div className="row challenge-buttons">
+      <button className="btn primary" disabled={busy}>{upcoming && !goal ? 'Take the challenge' : 'Save goal'}</button>
+      {upcoming && goal && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
+      {goal && <button className="link" type="button" disabled={busy} onClick={() => save(null)}>Remove goal</button>}
+    </div>
+    {upcoming && shared && <p className="muted">Removing this goal also disables its share link.</p>}
+  </form>
+}
 
 function GamePicker<T extends {title: string}>({games, filter, children}: {
   games: T[], filter?: ReactNode, children: (game: T) => ReactNode
@@ -93,8 +126,8 @@ function Finishes({games, year, monthCount, update}: Pick<Props, 'games' | 'year
   </div>
 }
 
-function ShareYear({year, id, change, busy}: {
-  year: number, id: string | null, change: (shared: boolean) => void, busy: boolean
+function ShareYear({year, id, change, busy, upcoming}: {
+  year: number, id: string | null, change: (shared: boolean) => void, busy: boolean, upcoming: boolean
 }) {
   const [message, setMessage] = useState('')
   const url = location.origin + '/year/' + id
@@ -108,14 +141,17 @@ function ShareYear({year, id, change, busy}: {
   }
   async function share() {
     try {
-      await navigator.share({title: 'My ' + year + ' in games', url})
+      await navigator.share({title: 'My ' + year + (upcoming ? ' Year Challenge' : ' in games'), url})
     } catch (error) {
       if (!(error instanceof Error && error.name === 'AbortError')) setMessage('Try copying the link instead.')
     }
   }
   return <div className="stack">
     <h2 id="dialog-title">Share {year}</h2>
-    <p className="muted">Anyone with this link can see your username, goal, pick and games played in {year}, including monthly activity. It updates as you play. Hidden games and notes stay private.</p>
+    <p className="muted">{upcoming
+      ? 'Anyone with the link can see your username and goal. Starting January 1, the same link will show your games, monthly activity and game of the year.'
+      : 'Anyone with this link can see your username, goal, pick and games played in ' + year + ', including monthly activity. It updates as you play.'}
+      {' '}Hidden games and notes stay private.</p>
     {!id ? <button className="btn primary" disabled={busy} onClick={() => change(true)}><Link2 size={16}/>Create link</button>
       : <>
         <div className="row">
@@ -132,7 +168,8 @@ function ShareYear({year, id, change, busy}: {
   </div>
 }
 
-export function YearInGames({games, year, monthCount, period, guest, signIn, update}: Props) {
+export function YearInGames({games, year, monthCount, period, guest, signIn, update, openChallenge}: Props) {
+  const upcoming = monthCount === 0
   const recap = useMemo(() => yearGames(games, year), [games, year])
   const [settings, setSettings] = useState<YearSettings>()
   const [panel, setPanel] = useState<'goal' | 'share' | 'finishes' | 'award'>()
@@ -183,41 +220,45 @@ export function YearInGames({games, year, monthCount, period, guest, signIn, upd
     }
   }
 
+  const pending = error ? <p className="error" role="alert">{error} <button className="link" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>
+    : <Skeleton view="lines"/>
+  const editingChallenge = upcoming && panel === 'goal'
+  const editor = settings && <GoalForm key={settings.goal} goal={settings.goal} busy={busy} upcoming={upcoming}
+    shared={!!settings.shareId} save={goal => save({goal})} cancel={close}/>
   const actions = settings ? <div className="row year-actions">
     <button className="row" onClick={() => setPanel('goal')}>
       {settings.goal ? <><Pencil size={15}/>Edit goal</> : <><Target size={17}/>Set goal</>}
     </button>
     {!!games.length && <button className="row" onClick={() => setPanel('finishes')}><CirclePlus size={17}/>Log finishes</button>}
-  </div> : error ? <p className="error" role="alert">{error} <button className="link" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>
-    : <Skeleton view="lines"/>
+    {openChallenge && <button className="row next-challenge" onClick={openChallenge}>
+      <Trophy size={17}/>{year + 1} Year Challenge<ArrowRight size={16}/>
+    </button>}
+  </div> : pending
 
   return <section className="stats">
     <div className="row stats-heading">
       <h1 className="section-title">Statistics</h1>{period}
-      {(recap.length > 0 || settings?.shareId) && <button className="btn push" disabled={!settings}
+      {(recap.length > 0 || settings?.goal || settings?.shareId) && <button className="btn push" disabled={!settings || busy || editingChallenge}
         onClick={() => guest ? signIn() : setPanel('share')}>
         {settings?.shareId ? <Link2 size={16}/> : <Share2 size={16}/>}Share
       </button>}
     </div>
-    <YearRecap year={year} games={recap} goal={settings?.goal} pick={settings?.pick}
+    {upcoming ? <>
+      <ChallengeBanner year={year} goal={editingChallenge ? null : settings?.goal}>
+        {!settings ? pending : !settings.goal || editingChallenge ? editor :
+          <button className="btn" onClick={() => setPanel('goal')}><Pencil size={15}/>Edit goal</button>}
+        {settings && panel !== 'share' && error && <p className="error" role="alert">{error}</p>}
+      </ChallengeBanner>
+      <p className="muted challenge-note">In {year}, mark a game as <b>Beaten</b> or use <b>Log finishes</b> in Statistics.
+        Each game counts once across all platforms.{guest && ' Guest goals stay on this device.'}</p>
+    </> : <YearRecap year={year} games={recap} goal={settings?.goal} pick={settings?.pick}
       demo={guest && games.some(game => game.id.startsWith('sample-'))} actions={actions}
-      choose={settings ? () => setPanel('award') : undefined}/>
-    {panel && settings && <Modal close={close}>
+      choose={settings ? () => setPanel('award') : undefined}/>}
+    {panel && settings && !editingChallenge && <Modal close={close}>
       {panel === 'finishes' && <Finishes games={games} year={year} monthCount={monthCount} update={update}/>}
       {panel === 'award' && <Award games={recap} pick={settings.pick} busy={busy} choose={pick => save({pick})}/>}
-      {panel === 'share' && <ShareYear year={year} id={settings.shareId} busy={busy} change={shared => save({shared})}/>}
-      {panel === 'goal' && <form className="stack" onSubmit={event => {
-        event.preventDefault()
-        void save({goal: Number(new FormData(event.currentTarget).get('goal'))})
-      }}>
-        <h2 id="dialog-title">Your {year} goal</h2>
-        <label className="field">Games to finish
-          <input type="number" inputMode="numeric" name="goal" min={1} max={9999} required
-            defaultValue={settings.goal ?? 12}/>
-        </label>
-        <button className="btn primary" disabled={busy}>Save goal</button>
-        {settings.goal && <button className="link" type="button" disabled={busy} onClick={() => save({goal: null})}>Remove goal</button>}
-      </form>}
+      {panel === 'share' && <ShareYear year={year} id={settings.shareId} busy={busy} upcoming={upcoming} change={shared => save({shared})}/>}
+      {panel === 'goal' && <div className="stack"><h2 id="dialog-title">{year} Year Challenge</h2>{editor}</div>}
       {error && <p className="error" role="alert">{error}</p>}
     </Modal>}
   </section>
