@@ -25,6 +25,18 @@ export type GameTimes = {
   complete: number | null
 }
 
+export type GameInfo = {
+  cover?: string
+  description?: string
+  release?: string
+  developer?: string
+  publisher?: string
+  genre?: string
+  store?: string
+  screenshots: string[]
+  times?: GameTimes
+}
+
 export type CatalogGame = {
   appId: number
   title: string

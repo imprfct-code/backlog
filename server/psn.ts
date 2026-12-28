@@ -32,12 +32,13 @@ const storeResults = z.object({
 })
 const storeGame = z.object({
   __typename: z.enum(['Product', 'Concept']),
+  id,
   name,
   storeDisplayClassification: z.enum(['FULL_GAME', 'GAME_BUNDLE', 'PREMIUM_EDITION']).optional(),
   media: z.array(z.object({ role: z.string(), type: z.string(), url: cover.catch('') })).nullish(),
 })
 
-function storeCover(media: z.infer<typeof storeGame>['media']) {
+export function storeCover(media: z.infer<typeof storeGame>['media']) {
   const images = media?.filter(image => image.type === 'IMAGE' && image.url)
   const art = images?.find(image => image.role === 'PORTRAIT_BANNER') ?? images?.find(image => image.role === 'MASTER')
   if (!art) return ''
@@ -46,7 +47,7 @@ function storeCover(media: z.infer<typeof storeGame>['media']) {
   return url.href.length <= 2048 ? url.href : art.url
 }
 
-export async function searchPsn(searchTerm: string) {
+export async function psnProducts(searchTerm: string) {
   const url = new URL('https://web.np.playstation.com/api/graphql/v1/op')
   url.searchParams.set('operationName', 'getSearchResults')
   url.searchParams.set('variables', JSON.stringify({
@@ -62,10 +63,15 @@ export async function searchPsn(searchTerm: string) {
   })
   if (!response.ok) throw new Error()
   const { data } = storeResults.parse(await response.json())
+  return data.universalSearch.results.flatMap(result => {
+    const {data: item} = storeGame.safeParse(result)
+    return item && (item.__typename === 'Concept' || item.storeDisplayClassification) ? [item] : []
+  })
+}
+
+export async function searchPsn(searchTerm: string) {
   const games: Wish[] = []
-  for (const result of data.universalSearch.results) {
-    const { data: item } = storeGame.safeParse(result)
-    if (!item || (item.__typename === 'Product' && !item.storeDisplayClassification)) continue
+  for (const item of await psnProducts(searchTerm)) {
     const title = item.name.replace(/[®™]/g, '').trim()
     const game: Wish = { title, cover: storeCover(item.media), platform: 'PSN' }
     if (!title || games.some(other => sameGame(other, game))) continue

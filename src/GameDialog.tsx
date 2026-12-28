@@ -8,9 +8,10 @@ import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
 import type { Source } from './Connections'
 import { duration, gameEstimate, matchesTitle, newGame } from './games'
+import { GameInfo } from './GameInfo'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import { searchStore, StorePicker } from './StoreSearch'
-import { Cover, FavoriteHeart, Modal, PlatformIcon, tiltCover } from './ui'
+import { Cover, FavoriteHeart, Modal, tiltCover } from './ui'
 import type { Lists } from './useLists'
 import './game-dialog.css'
 import './review.css'
@@ -152,7 +153,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
 
 type Props = SearchProps & {
   game?: Game
-  start?: (game: Game) => Promise<void>
+  start: (game: Game) => Promise<void>
   lists: Lists
   wishlist: Wish[]
   changeWish: (wish: Wish, add: boolean) => Promise<void>
@@ -237,7 +238,7 @@ function changedDetails(game: GameInput, details: ReturnType<typeof readDetails>
 
 export default function GameDialog({game, games, start, lists, guest, hidden, initial, times, save, saved, edit, update, hide, close, confirmDismiss,
   wishlist, changeWish, hiddenGames, showHidden, restore}: Props) {
-  const [preview, setPreview] = useState(!!start && !!game)
+  const [preview, setPreview] = useState(!!(game || initial))
   const platformLocked = !!game?.externalId && !game.detached
   const savedWish = useMemo(() => game ? null : lookup(wishlist), [wishlist, game])
   const [draft, setDraft] = useState<(GameInput & Wish) | undefined>(game ?? initial)
@@ -363,22 +364,28 @@ export default function GameDialog({game, games, start, lists, guest, hidden, in
 
   const reviewLabel = game?.review ? 'Edit review' : 'Write review'
   const estimate = gameEstimate(draft, times[draft.title])
-  if (preview && game && start) {
-    const playing = game.status === 'Playing' || game.status === 'Continuous'
-    return <div className="stack game-preview">
-      <div className="editor-heading">
-        <div className="small-cover" onPointerMove={tiltCover}><Cover game={game}/></div>
-        <div>
-          <h2 id="dialog-title">{game.title}</h2>
-          <p className="row muted"><PlatformIcon platform={game.platform}/>{game.platform}</p>
-          {game.genre && <p className="muted">{game.genre}</p>}
-          {game.minutes ? <p>{duration(game.minutes)} played</p> :
-            estimate && <p>{duration(estimate.minutes)} main story</p>}
-          {game.review && <p className="row"><Star size={15} fill="currentColor"/>{game.review.rating}/5</p>}
-        </div>
+  if (preview && !game) {
+    return <GameInfo game={draft} times={times[draft.title]}>
+      <div className="row">
+        <button className="btn primary" onClick={() => setPreview(false)}><Plus size={16}/>Add to library</button>
+        {bookmark(draft)}
       </div>
-      {game.notes && <p dir="auto">{game.notes}</p>}
-      {game.review && <p dir="auto">{game.review.text}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+    </GameInfo>
+  }
+  if (preview && game) {
+    const playing = game.status === 'Playing' || game.status === 'Continuous'
+    const notes = <>
+      {game.notes && <p className="info-notes" dir="auto"><b>Private notes</b>{game.notes}</p>}
+      {game.review && <p className="info-notes" dir="auto"><b>Your review</b>{game.review.text}</p>}
+    </>
+    return <GameInfo game={game} times={times[game.title]} notes={notes}>
+      <div className="row muted">
+        <span>{game.status}</span>
+        {!!game.minutes && <span>{duration(game.minutes)} played</span>}
+        {!!game.total && <span className="row"><Trophy size={15}/>{game.earned ?? 0}/{game.total}</span>}
+        {game.review && <span className="row"><Star size={15} fill="currentColor"/>{game.review.rating}/5</span>}
+      </div>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="row">
         <button className="btn primary" disabled={busy} onClick={() => {
@@ -391,7 +398,7 @@ export default function GameDialog({game, games, start, lists, guest, hidden, in
         <button className="favorite push" aria-label="Favorite" aria-pressed={current.favorite} disabled={busy}
           onClick={() => quickEdit({favorite: !current.favorite})}><FavoriteHeart active={current.favorite}/></button>
       </div>
-    </div>
+    </GameInfo>
   }
 
   const activity = <>

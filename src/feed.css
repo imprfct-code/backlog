@@ -84,3 +84,7 @@
   .feed-stream section > .link { min-height: 44px; }
   .feed-byline { column-gap: 9px; }
 }
+
+.feed-review h3 button { letter-spacing: inherit; text-align: left; }
+.feed-review h3 button:hover { color: var(--rose); }
+.feed-review .poster { width: 100%; }

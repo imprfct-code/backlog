@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { z } from 'zod'
-import { defaultProfile, profileSections, scenes, showcaseLimit, type ProfileSettings } from '../profile.ts'
+import { defaultProfile, highlights, profileSections, profileWidgets, psnLink, scenes, steamLink, showcaseLimit, type ProfileSettings } from '../profile.ts'
 import { resolveStatus, usernamePattern, type Game } from '../shared.ts'
 import { requireUser } from './auth.ts'
-import { avatarFor, decodeImage } from './avatars.ts'
+import { avatarFor, avatarInput, decodeImage, setAvatar } from './avatars.ts'
 import type { Database } from './database.ts'
 
 const profileInput = z.strictObject({
+  name: z.string().trim().min(1).max(50).optional(),
+  avatarChoice: avatarInput.nullish(),
+  steam: z.string().max(500).refine(value => !value || steamLink(value)).default(''),
+  psn: z.string().max(100).refine(value => !value || psnLink(value)).default(''),
+  widgets: z.array(z.enum(profileWidgets)).max(profileWidgets.length)
+    .refine(items => new Set(items).size === items.length).default([]),
   headline: z.string().trim().max(80),
   bio: z.string().trim().max(600),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -58,7 +64,7 @@ export function registerProfiles(app: Express, db: Database) {
     FROM visible_games JOIN json_each(?) AS selected ON visible_games.id = selected.value
     WHERE user_id = ? ORDER BY selected.key
   `)
-  const inProgress = db.prepare('SELECT game FROM visible_games WHERE user_id = ? ORDER BY game_rowid DESC')
+  const visible = db.prepare('SELECT game FROM visible_games WHERE user_id = ? ORDER BY game_rowid DESC')
 
   app.get('/api/feed', (_req, res) => {
     res.json({reviews: feed.all()})
@@ -74,15 +80,14 @@ export function registerProfiles(app: Express, db: Database) {
       return
     }
     const userId = player.id as string
-    const settings: ProfileSettings = player.settings ? JSON.parse(player.settings as string) : defaultProfile
+    const saved = player.settings && JSON.parse(player.settings as string)
+    const settings: ProfileSettings = {...defaultProfile, ...saved}
+    if (!saved?.widgets && !settings.showTier) settings.widgets = []
     const showcase = picks.all(JSON.stringify(settings.showcase), userId)
-    const playing = []
-    if (settings.showPlaying) {
-      for (const row of inProgress.iterate(userId)) {
-        const game = resolveStatus(JSON.parse(row.game as string) as Game)
-        if (game.status === 'Playing') playing.push({title: game.title, cover: game.cover, platform: game.platform})
-      }
-    }
+    const needsGames = settings.showPlaying || settings.widgets.some(widget => widget !== 'Top tier')
+    const games = needsGames ? visible.all(userId).map(row => resolveStatus(JSON.parse(row.game as string) as Game)) : []
+    const playing = settings.showPlaying ? games.filter(game => game.status === 'Playing')
+      .map(({title, cover, platform}) => ({title, cover, platform})) : []
     const avatar = player.avatar && player.avatar === avatarFor(db, userId) ? String(player.avatar) : null
     res.json({
       name: player.name, username, hasTier: !!player.hasTier,
@@ -91,7 +96,7 @@ export function registerProfiles(app: Express, db: Database) {
       bannerUrl: player.revision ? '/api/public/profiles/' + username + '/banner/' + player.revision : undefined,
       settings: {...settings, showAvatar: !!avatar, showcase: owner ? showcase.map(game => game.id) : []},
       showcase: showcase.map(({title, cover, platform}) => ({title, cover, platform})),
-      playing, reviews,
+      playing, reviews, highlights: highlights(games, settings.widgets),
     })
   })
 
@@ -120,7 +125,9 @@ export function registerProfiles(app: Express, db: Database) {
       res.status(400).json({error: 'Check your profile settings.'})
       return
     }
-    const {image, ...settings} = data
+    const {image, avatarChoice, name, ...settings} = data
+    settings.steam = steamLink(settings.steam)
+    settings.psn = psnLink(settings.psn)
     const userId = res.locals.user.id
     const custom = settings.banner === 'custom'
     const bytes = image && custom ? decodeImage(image, 2 * 1024 * 1024) : null
@@ -133,8 +140,13 @@ export function registerProfiles(app: Express, db: Database) {
       res.status(400).json({error: 'Choose games from your current library.'})
       return
     }
-    const avatar = settings.showAvatar ? avatarFor(db, userId) : null
-    db.transaction(() => {
+    const error = db.transaction(() => {
+      if (avatarChoice !== undefined) {
+        const error = setAvatar(db, userId, avatarChoice)
+        if (error) return error
+      }
+      if (name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, userId)
+      const avatar = settings.showAvatar ? avatarFor(db, userId) : null
       db.prepare(`
         INSERT INTO profiles (user_id, settings, avatar) VALUES (?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, avatar = excluded.avatar
@@ -144,6 +156,10 @@ export function registerProfiles(app: Express, db: Database) {
           .run(bytes ? randomUUID() : null, bytes, userId)
       }
     })
+    if (error) {
+      res.status(400).json({error})
+      return
+    }
     res.sendStatus(204)
   })
 

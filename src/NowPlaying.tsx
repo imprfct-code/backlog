@@ -111,7 +111,10 @@ export function NowPlaying({games, times, discover, featured, upNext, playingId,
         </button>}
         <div className="spotlight-text">
           <div className="feature-label">{discover ? "Tonight’s pick" : upNext ? 'Up next in your plan' : active ? 'Up next' : 'Now playing'}</div>
-          <h1 key={activeKey} title={active?.title}>{active?.title ?? (discover ? 'Find another game' : games.length ? 'Nothing in progress' : 'Start your collection')}</h1>
+          <h1 key={activeKey} title={active?.title}>
+            {active ? <button onClick={() => open(active)}>{active.title}</button> :
+              discover ? 'Find another game' : games.length ? 'Nothing in progress' : 'Start your collection'}
+          </h1>
           {active && <p className="feature-meta" key={'meta-' + activeKey}>
             {'platform' in active ? <span><PlatformIcon platform={active.platform}/>{active.platform}</span> : <span>{active.genre}</span>}
             {'minutes' in active && active.minutes > 0 && <span><Clock3 size={14}/>{duration(active.minutes)} played</span>}

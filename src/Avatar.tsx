@@ -15,7 +15,7 @@ export function Avatar({user}: {user: Pick<User, 'avatar' | 'name'>}) {
     <span className="avatar">
       {user.avatar && user.avatar !== missing
         ? <img src={user.avatar} onError={() => setMissing(user.avatar!)} alt=""/>
-        : user.name[0].toUpperCase()}
+        : user.name[0]?.toUpperCase()}
     </span>
   )
 }
@@ -24,17 +24,23 @@ type Props = {
   user: User
   games: Game[]
   profiles?: ImportSettings['profiles']
+} & ({
   onAvatar: (avatar: string | null) => void
   openImport: () => void
-}
+  onPick?: never
+} | {
+  onPick: (choice: AvatarChoice | null) => void
+  onAvatar?: never
+  openImport?: never
+})
 
-type Choice = {image: string} | {gameId: string} | {preset: string}
+export type AvatarChoice = {image: string} | {gameId: string} | {preset: string}
 
 function normalize(value: string) {
   return value.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 }
 
-function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {busy: boolean, save: (choice: Choice) => void}) {
+function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {busy: boolean, save: (choice: AvatarChoice) => void}) {
   const [covers, setCovers] = useState(false)
   const [query, setQuery] = useState('')
   const [preview, setPreview] = useState<string>()
@@ -93,7 +99,7 @@ function Gallery({user, games, busy, save}: Pick<Props, 'user' | 'games'> & {bus
   </>
 }
 
-export function AvatarPicker({user, games, profiles, onAvatar, openImport}: Props) {
+export function AvatarPicker({user, games, profiles, onAvatar, onPick, openImport}: Props) {
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState<Blob>()
   const [dragging, setDragging] = useState(false)
@@ -109,7 +115,12 @@ export function AvatarPicker({user, games, profiles, onAvatar, openImport}: Prop
     setSource(undefined)
   }
 
-  async function save(choice?: Choice) {
+  async function save(choice?: AvatarChoice) {
+    if (onPick) {
+      onPick(choice ?? null)
+      close()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -150,7 +161,7 @@ export function AvatarPicker({user, games, profiles, onAvatar, openImport}: Prop
   return (
     <>
       <button type="button" className="avatar-edit" aria-label="Change avatar" onClick={() => setOpen(true)}>
-        <Avatar user={user}/><Camera size={17}/>Change avatar
+        <Avatar user={user}/><Camera size={17}/>{!onPick && 'Change avatar'}
       </button>
       {open && <Modal labelledBy="avatar-title" close={() => {if (!busy) close()}}>
         <div className="avatar-picker stack" data-dragging={dragging}
@@ -191,7 +202,7 @@ export function AvatarPicker({user, games, profiles, onAvatar, openImport}: Prop
                   <button type="button" className="btn" disabled={busy} key={platform} aria-label={platform} onClick={() => fromProfile(platform)}>
                     <PlatformIcon platform={platform}/>{platform}
                   </button>)}
-                {!connected.length && profiles && <button type="button" className="link" disabled={busy} onClick={openImport}>Connect a profile</button>}
+                {!connected.length && profiles && openImport && <button type="button" className="link" disabled={busy} onClick={openImport}>Connect a profile</button>}
                 {user.avatar && <button type="button" className="link" disabled={busy} onClick={() => save()}>Remove</button>}
               </div>
               <p className="muted avatar-help">Drop or paste an image to crop it.

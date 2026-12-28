@@ -1,0 +1,110 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { catalogId } from '../catalog'
+import type { GameInfo as Details, GameTimes } from '../shared'
+import { api } from './api'
+import { duration, gameEstimate } from './games'
+import { Cover, Modal } from './ui'
+import './game-info.css'
+
+type Title = {
+  title: string
+  cover: string
+  platform?: string | null
+  appId?: number
+  externalId?: string
+  genre?: string
+  release?: string
+  hours?: number | null
+}
+
+export function GameLink({game, children, className}: {game: Title, children: ReactNode, className?: string}) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <button type="button" className={className} aria-label={'About ' + game.title} aria-haspopup="dialog"
+      onClick={() => setOpen(true)}>{children}</button>
+    {open && createPortal(<Modal close={() => setOpen(false)}><GameInfo game={game}/></Modal>, document.body)}
+  </>
+}
+
+function Gallery({images, game}: {images?: string[], game: Title}) {
+  const [index, setIndex] = useState(0)
+  const [failed, setFailed] = useState<string[]>([])
+  const available = (images ?? []).filter(image => !failed.includes(image))
+  if (!available.length) return <div className="game-backdrop">
+    {game.cover && <img src={game.cover} alt=""/>}
+  </div>
+  const current = index % available.length
+  function move(step: number) {
+    setIndex((current + step + available.length) % available.length)
+  }
+  return <div className="game-gallery" onKeyDown={event => {
+    if (event.key === 'ArrowLeft') move(-1)
+    if (event.key === 'ArrowRight') move(1)
+  }}>
+    <img src={available[current]} alt={game.title + ' screenshot ' + (current + 1)} key={available[current]}
+      onError={() => setFailed([...failed, available[current]])}/>
+    {available.length > 1 && <>
+      <button className="gallery-prev" aria-label="Previous screenshot" onClick={() => move(-1)}><ChevronLeft/></button>
+      <button className="gallery-next" aria-label="Next screenshot" onClick={() => move(1)}><ChevronRight/></button>
+      <span>{current + 1} / {available.length}</span>
+    </>}
+  </div>
+}
+
+export function GameInfo({game, times, children, notes}: {
+  game: Title, times?: GameTimes, children?: ReactNode, notes?: ReactNode
+}) {
+  const [info, setInfo] = useState<Details>()
+  const [attempt, setAttempt] = useState(0)
+  const store = game.platform === 'PSN' ? 'PSN' : 'Steam'
+  const steamId = (game.platform === 'Steam' && game.externalId) || game.appId ||
+    game.cover.match(/\.steamstatic\.com\/.*?apps\/(\d+)\//)?.[1] || catalogId(game)
+  const query = new URLSearchParams({title: game.title, store})
+  if (steamId && /^[1-9]\d{0,9}$/.test(String(steamId))) query.set('steamId', String(steamId))
+  const url = '/api/game-info?' + query
+  useEffect(() => {
+    let active = true
+    setInfo(undefined)
+    api<Details>(url).then(data => { if (active) setInfo(data) })
+      .catch(() => { if (active) setInfo({screenshots: []}) })
+    return () => { active = false }
+  }, [url, attempt])
+  const length = times ?? info?.times
+  const main = gameEstimate({...game, hours: game.hours ?? null}, length)?.minutes
+  const release = info?.release ?? game.release
+  const genre = game.genre || info?.genre
+  const artwork = {title: game.title, cover: game.cover || info?.cover || ''}
+  const fallback = store === 'PSN' ? 'https://store.playstation.com/en-us/search/' + encodeURIComponent(game.title)
+    : 'https://store.steampowered.com/search/?term=' + encodeURIComponent(game.title)
+  return <article className="game-info">
+    <Gallery key={url + attempt} images={info?.screenshots} game={artwork}/>
+    <div className="info-content">
+      <header>
+        <span className="poster"><Cover game={artwork}/></span>
+        <div>
+          <h2 id="dialog-title" dir="auto">{game.title}</h2>
+          <p>{[game.platform, genre, release].filter(Boolean).join('  ·  ')}</p>
+        </div>
+      </header>
+      {children}
+      {!info ? <p className="muted" role="status">Loading game details…</p> :
+        info.description ? <p className="game-description" dir="auto">{info.description}</p> :
+        <p className="muted">No store description available. <button className="link" onClick={() => setAttempt(attempt + 1)}>Try again</button></p>}
+      {!!(main || length?.extra || length?.complete) && <dl className="info-length">
+        {!!main && <div><dt>Main story</dt><dd>{duration(main)}</dd></div>}
+        {!!length?.extra && <div><dt>With extras</dt><dd>{duration(length.extra)}</dd></div>}
+        {!!length?.complete && <div><dt>Completionist</dt><dd>{duration(length.complete)}</dd></div>}
+      </dl>}
+      <footer>
+        {info?.developer && <p>Developer <b>{info.developer}</b></p>}
+        {info?.publisher && info.publisher !== info.developer && <p>Publisher <b>{info.publisher}</b></p>}
+        <a className="link" target="_blank" rel="noreferrer" href={info?.store || fallback}>
+          {info?.store ? info.store.includes('playstation.com') ? 'PlayStation Store' : 'Steam' : 'Search store'} <ExternalLink size={14}/>
+        </a>
+      </footer>
+      {notes}
+    </div>
+  </article>
+}

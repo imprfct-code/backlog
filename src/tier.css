@@ -89,7 +89,6 @@ button.tier-label:hover { filter: brightness(1.08); }
 }
 .tier-editor-actions button { flex: none; }
 .tier-name .tier-editor-actions { position: absolute; left: calc(100% + 5px); z-index: 1; width: max-content; }
-.tier-choose .muted { flex-wrap: wrap; }
 .tier-slots {
   display: flex;
   flex-wrap: wrap;
@@ -172,8 +171,7 @@ button.tier-game:has(.placeholder) {
 }
 .tier-scroll .btn { margin-top: 14px; }
 .tier-scroll p { padding-top: 20px; text-align: center; }
-.tier-choose h2 { overflow-wrap: anywhere; }
-.tier-choose .mini { width: 44px; }
+.tier-move { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tier-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -231,8 +229,7 @@ button.tier-game:has(.placeholder) {
   .tier-pool .push { font-size: 12px; text-align: right; }
 }
 @media (max-width: 520px) {
-  .tier-choose .row .btn { padding-inline: 6px; }
-  .tier-choose .link { min-height: 44px; }
+  .game-info:has(.tier-choices) button.link { min-height: 44px; }
 }
 
 .tier-public {
@@ -257,7 +254,7 @@ button.tier-game:has(.placeholder) {
   padding: 10px;
 }
 .tier-public figure { min-width: 0; margin: 0; }
-.tier-public .tier-game { cursor: default; height: auto; width: 100%; }
+.tier-public .tier-game { cursor: pointer; height: auto; width: 100%; }
 .tier-public .placeholder { font-size: 0; gap: 0; }
 .tier-public .placeholder svg { display: block; }
 .tier-public figcaption {
@@ -278,7 +275,7 @@ button.tier-game:has(.placeholder) {
 .tier-results button { width: 100%; padding: 6px; border-radius: 6px; text-align: left; overflow-wrap: anywhere; }
 .tier-results button:hover { background: #ffffff0b; }
 .tier-results .push { color: var(--rose); }
-.tier-choose .tier-action { justify-content: center; }
+.game-info .tier-action { justify-content: center; }
 @media (max-width: 380px) {
   .tier-custom .store-picker span { display: none; }
   .tier-custom .store-picker button { padding-inline: 8px; }

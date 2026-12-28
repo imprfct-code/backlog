@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } 
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type Source, type TierRow } from '../shared'
 import { customGameLimit, tierKey, tierLibrary, type TierBoard, type TierGame } from '../tiers'
+import { GameInfo, GameLink } from './GameInfo'
 import { searchStore, StorePicker } from './StoreSearch'
 import type { Wish } from '../wishlist'
 import { api } from './api'
@@ -482,18 +483,11 @@ function ChooseRank({ game, rows, move, close, remove, toggleHidden }: RankProps
 
   return (
     <Modal close={close}>
-      <div className="stack tier-choose">
-        <div className="row">
-          <span className="mini"><Cover game={game}/></span>
-          <div>
-            <h2 id="dialog-title">{game.title}</h2>
-            <p className="muted row">
-              <span>{game.platform ?? 'Custom'}</span>
-              <span>{game.hidden ? 'Hidden' : rank < 0 ? 'Unranked' : rows[rank].label}</span>
-              {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
-            </p>
-          </div>
-        </div>
+      <GameInfo game={game}>
+        <p className="muted row">
+          <span>{game.hidden ? 'Hidden' : rank < 0 ? 'Unranked' : rows[rank].label}</span>
+          {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
+        </p>
         {!game.hidden && <div className="tier-choices" role="group" aria-label="Choose a tier">
           {rows.map((row, index) => (
             <button className="tier-label" key={index} aria-pressed={rank === index} data-long={row.label.length > 8}
@@ -504,11 +498,11 @@ function ChooseRank({ game, rows, move, close, remove, toggleHidden }: RankProps
           ))}
         </div>}
         {rank >= 0 && <>
-          <div className="row">
-            <button className="btn wide" disabled={position === 0} onClick={() => move(game.id, rank, rows[rank].ids[position - 1])}>
+          <div className="tier-move">
+            <button className="btn" disabled={position === 0} onClick={() => move(game.id, rank, rows[rank].ids[position - 1])}>
               <ArrowLeft size={15}/>Move left
             </button>
-            <button className="btn wide" disabled={position === rows[rank].ids.length - 1}
+            <button className="btn" disabled={position === rows[rank].ids.length - 1}
               onClick={() => move(game.id, rank, rows[rank].ids[position + 2])}>Move right<ArrowRight size={15}/></button>
           </div>
           <button className="link" onClick={() => {move(game.id, -1); close()}}>Move to unranked</button>
@@ -518,7 +512,7 @@ function ChooseRank({ game, rows, move, close, remove, toggleHidden }: RankProps
         {custom && <button className="tier-action" onClick={() => remove(custom.id)}>
           <Trash2 size={15}/>{game.copies.length ? 'Remove custom copy' : 'Remove from tier list'}
         </button>}
-      </div>
+      </GameInfo>
     </Modal>
   )
 }
@@ -618,7 +612,7 @@ export function PublicTierList({ id }: { id: string }) {
                 <div className="tier-slots">
                   {row.games.map((game, position) => (
                     <figure key={position} aria-label={gameLabel(game)} title={gameLabel(game)}>
-                      <span className="tier-game"><Cover game={game}/></span>
+                      <GameLink className="tier-game" game={game}><Cover game={game}/></GameLink>
                       <figcaption>{game.title}{game.platform && <span>{game.platform}</span>}</figcaption>
                     </figure>
                   ))}

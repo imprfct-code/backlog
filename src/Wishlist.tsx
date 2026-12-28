@@ -8,6 +8,7 @@ import type { Source } from './Connections'
 import { PlatformSelect } from './Dropdown'
 import { matchesTitle } from './games'
 import { searchStore, StorePicker } from './StoreSearch'
+import { GameLink } from './GameInfo'
 import { Cover, Modal } from './ui'
 import './wishlist.css'
 
@@ -133,9 +134,9 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
         const inLibrary = owned(item)
         const release = releaseDate(item.release)
         return <article className="wish" key={item.appId ?? item.title}>
-          <span className="poster" aria-hidden="true"><Cover game={item}/></span>
+          <GameLink game={item} className="poster"><Cover game={item}/></GameLink>
           <div>
-            <h3 dir="auto">{item.title}</h3>
+            <h3 dir="auto"><GameLink game={item}>{item.title}</GameLink></h3>
             {release ? <p className="wish-date muted">
               <CalendarDays size={14}/><span>{release}</span>
             </p> : (item.genre || item.platform) && <p className="muted">{item.genre || item.platform}</p>}

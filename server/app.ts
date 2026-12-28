@@ -3,6 +3,7 @@ import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
 import { registerBackground } from './background.ts'
 import { registerWishlist } from './wishlist.ts'
+import { registerGameInfo } from './gameInfo.ts'
 import { registerLibrary } from './library.ts'
 import { registerLists } from './lists.ts'
 import { registerProfileAvatar } from './profileAvatar.ts'
@@ -51,7 +52,8 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   }))
   app.use(['/api/import', '/api/times', '/api/lists'], express.json({ limit: '12mb' }))
   app.use(['/api/tiers', '/api/games/status', '/api/games/visibility', '/api/games/delete'], express.json({ limit: '2mb' }))
-  app.use(['/api/background', '/api/profile'], express.json({ limit: '3mb' }))
+  app.use('/api/background', express.json({ limit: '3mb' }))
+  app.use('/api/profile', express.json({ limit: '4mb' }))
   app.use('/api/avatar', express.json({ limit: '400kb' }))
   app.use('/api', express.json())
 
@@ -66,6 +68,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   registerProfiles(app, db)
   registerTimes(app, loadTimes)
   registerSearch(app, db)
+  registerGameInfo(app, db, loadTimes)
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Unknown endpoint.' }) })
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error.type === 'entity.too.large') res.status(413).json({ error: 'Choose a file under 12 MB.' })

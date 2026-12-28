@@ -55,7 +55,7 @@ async function loadStoreDetails(games: Wish[]) {
   }
 }
 
-async function searchSteam(term: string) {
+export async function steamProducts(term: string) {
   const url = new URL('https://store.steampowered.com/search/results/')
   // Steam's game-only filter excludes soundtracks, DLC and software.
   url.search = new URLSearchParams({ term, category1: '998', json: '1', l: 'english', cc: 'us' }).toString()
@@ -72,6 +72,11 @@ async function searchSteam(term: string) {
     games.push({ appId, title, cover })
     if (games.length === 10) break
   }
+  return games
+}
+
+async function searchSteam(term: string) {
+  const games = await steamProducts(term)
   // New releases often use a hashed artwork path that the search endpoint omits.
   if (games.length) await loadStoreDetails(games).catch(() => undefined)
   return games

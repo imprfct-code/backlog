@@ -5,7 +5,7 @@ import { characters } from '../avatars.ts'
 import { validCover } from '../catalog.ts'
 import type { Database } from './database.ts'
 
-const avatarInput = z.union([
+export const avatarInput = z.union([
   z.strictObject({ image: z.string() }),
   z.strictObject({ preset: z.enum(characters.map(character => character.id)) }),
   z.strictObject({ gameId: z.string().min(1).max(128) }),
@@ -39,6 +39,20 @@ export function avatarFor(db: Database, userId: string) {
   return '/api/avatar/' + row.revision
 }
 
+export function setAvatar(db: Database, userId: string, choice: z.infer<typeof avatarInput> | null) {
+  if (!choice) {
+    db.prepare('DELETE FROM avatars WHERE user_id = ?').run(userId)
+    return
+  }
+  const image = 'image' in choice ? decodeImage(choice.image) : null
+  const preset = 'preset' in choice ? choice.preset : null
+  const gameId = 'gameId' in choice ? choice.gameId : null
+  if ('image' in choice && !image) return 'Choose a JPEG image up to 256 KB.'
+  if (gameId && !gameCover(db, userId, gameId)) return 'Choose a game with a cover from your library.'
+  db.prepare('INSERT OR REPLACE INTO avatars (user_id, revision, preset, game_id, image) VALUES (?, ?, ?, ?, ?)')
+    .run(userId, image ? randomUUID() : null, preset, gameId, image)
+}
+
 export function registerAvatars(app: Express, db: Database, requireUser: RequestHandler) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS avatars (
@@ -69,24 +83,16 @@ export function registerAvatars(app: Express, db: Database, requireUser: Request
       return
     }
     const userId = res.locals.user.id
-    const image = 'image' in data ? decodeImage(data.image) : null
-    const preset = 'preset' in data ? data.preset : null
-    const gameId = 'gameId' in data ? data.gameId : null
-    if ('image' in data && !image) {
-      res.status(400).json({ error: 'Choose a JPEG image up to 256 KB.' })
+    const error = setAvatar(db, userId, data)
+    if (error) {
+      res.status(400).json({error})
       return
     }
-    if (gameId && !gameCover(db, userId, gameId)) {
-      res.status(400).json({ error: 'Choose a game with a cover from your library.' })
-      return
-    }
-    db.prepare('INSERT OR REPLACE INTO avatars (user_id, revision, preset, game_id, image) VALUES (?, ?, ?, ?, ?)')
-      .run(userId, image ? randomUUID() : null, preset, gameId, image)
     res.json({ avatar: avatarFor(db, userId) })
   })
 
   app.delete('/api/avatar', requireUser, (_req, res) => {
-    db.prepare('DELETE FROM avatars WHERE user_id = ?').run(res.locals.user.id)
+    setAvatar(db, res.locals.user.id, null)
     res.json({ avatar: null })
   })
 }

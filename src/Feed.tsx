@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Clock3, Plus, Star } from 'lucide-react'
+import { ArrowRight, Clock3, Star } from 'lucide-react'
 import { catalog, catalogId } from '../catalog'
 import type { CatalogGame, FeedReview, Game, GameTimes } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
+import { GameLink } from './GameInfo'
 import { Cover } from './ui'
 import './feed.css'
 
@@ -12,9 +13,8 @@ type Props = {
   games: Game[]
   times: Record<string, GameTimes>
   hidden: number[]
-  edit: (game: Game) => void
   openLibrary: () => void
-  add: (game: CatalogGame) => void
+  open: (game: CatalogGame) => void
 }
 
 function pick(title: string, focus: number, text: string) {
@@ -36,9 +36,9 @@ const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 export function Review({ review, byline = true }: { review: FeedReview, byline?: boolean }) {
   return (
     <article className="feed-review">
-      <span className="poster"><Cover game={review}/></span>
+      <GameLink className="poster" game={review}><Cover game={review}/></GameLink>
       <div>
-        <h3 dir="auto">{review.title}</h3>
+        <h3 dir="auto"><GameLink game={review}>{review.title}</GameLink></h3>
         <div className="row feed-byline">
           <span className="feed-stars" role="img" aria-label={review.rating + ' out of 5 stars'}>
             {[1, 2, 3, 4, 5].map(n => <Star key={n} size={14} fill={n <= review.rating ? 'currentColor' : 'none'}/>)}
@@ -90,7 +90,7 @@ function Community({ guest, openLibrary, hidden }: Pick<Props, 'guest' | 'openLi
   )
 }
 
-export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Props) {
+export default function Feed({ guest, openLibrary, open, games, hidden, times }: Props) {
   const owned = new Map(games.map(game => [catalogId(game), game]))
   const included = (game: CatalogGame) => owned.has(game.appId) || !hidden.includes(game.appId)
   const recommendations = picks.filter(({ game }) => included(game))
@@ -99,14 +99,6 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
   }
   const shortGames = catalog.filter(game => included(game) && length(game) < 300)
     .sort((a, b) => length(a) - length(b))
-  function action(game: CatalogGame) {
-    return owned.has(game.appId) ? 'Open ' + game.title : 'Add ' + game.title + ' to library'
-  }
-  function open(game: CatalogGame) {
-    const existing = owned.get(game.appId)
-    if (existing) edit(existing)
-    else add(game)
-  }
   return (
     <div className="feed">
       <div className="feed-stream">
@@ -120,9 +112,9 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
                   <img src={game.cover} style={{ objectPosition: 'center ' + focus + '%' }} alt="" loading="lazy"/>
                 </div>
                 <h3>
-                  <button className="row" onClick={() => open(game)} aria-label={action(game)}>
+                  <button className="row" onClick={() => open(game)} aria-label={'Open ' + game.title}>
                     {game.title}
-                    {owned.has(game.appId) ? <ArrowRight size={17}/> : <Plus size={17}/>}
+                    <ArrowRight size={17}/>
                   </button>
                 </h3>
                 <div className="row feed-byline">
@@ -138,7 +130,7 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
       {shortGames.length > 0 && <aside className="feed-short">
         <h2>Under five hours</h2>
         {shortGames.map(game => (
-          <button key={game.appId} onClick={() => open(game)} aria-label={action(game)}>
+          <button key={game.appId} onClick={() => open(game)} aria-label={'Open ' + game.title}>
             <span className="mini"><Cover game={game}/></span>
             <span>
               {game.title}
@@ -146,7 +138,7 @@ export function Feed({ guest, openLibrary, add, games, hidden, edit, times }: Pr
                 {game.genre}<span className="feed-length"><Clock3 size={12}/>{duration(length(game))}</span>
               </span>
             </span>
-            {owned.has(game.appId) ? <ArrowRight size={16}/> : <Plus size={16}/>}
+            <ArrowRight size={16}/>
           </button>
         ))}
       </aside>}

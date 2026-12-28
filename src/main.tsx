@@ -10,7 +10,7 @@ import { useProgress } from './useProgress'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
-import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
+import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type CatalogGame, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
 import { api } from './api'
 import { catalog, catalogId } from '../catalog'
 import type { GameList } from '../lists'
@@ -18,7 +18,6 @@ import { sameGame } from '../wishlist'
 import { guestGames, guestKey, newGame } from './games'
 import { Modal } from './ui'
 import { clearGuestRankings, PublicTierList, TierList } from './TierList'
-import { Feed } from './Feed'
 import { nextPlannedGame, PinnedPlan, PlanBar } from './PlayPlan'
 import type { Source } from './Connections'
 import '@fontsource-variable/onest'
@@ -29,6 +28,7 @@ type Session = {user: User | null}
 type LibraryData = {games: Game[], hidden: number[], plan: PlayPlan | null, shareId: string | null, lists: GameList[], sync: SyncStatus}
 type GameMetadata = {times: Record<string, GameTimes>, tags?: Record<string, string[]>}
 const guestPlanKey = 'backlog.guest.plan'
+const Feed = lazy(() => import('./Feed'))
 const Profile = lazy(() => import('./Profile'))
 const AccountDialog = lazy(() => import('./AccountDialog'))
 const ImportDialog = lazy(() => import('./ImportDialog'))
@@ -308,6 +308,8 @@ function App() {
   const addingToTier = page === 'Tier list' && dialog === 'add'
   const close = () => open()
   const add = () => open('add')
+  const openGame = (entry: Game | CatalogGame) =>
+    open('id' in entry ? entry : games.find(game => catalogId(game) === entry.appId) ?? {entry: newGame(entry)})
   const hide = (selected: Game[]) => changeVisibility(selected, true)
   const restore = (game: Game) => changeVisibility([game], false)
   const showHidden = () => open('hidden')
@@ -341,7 +343,7 @@ function App() {
           showScene && <NowPlaying key={page} games={games}
             discover={page === 'Discover'} times={times ?? {}} featured={featured}
             upNext={upNext} playingId={playingId} selectPlaying={setPlayingId}
-            open={entry => open('id' in entry ? entry : games.find(g => catalogId(g) === entry.appId) ?? {entry: newGame(entry)})}
+            open={openGame}
             start={startPlaying} add={add}
             demo={hasSamples && page === 'Discover' ? () => navigate('Library') : undefined}/>}
       </div>
@@ -350,12 +352,17 @@ function App() {
         {page === 'Library' && plan && <PlanBar plan={plan} games={games} open={() => open('plan')}/>}
         {page === 'Profile' ? <Suspense fallback={<p className="muted">Loading profile…</p>}>
           {profile ? <Profile key={profile} username={profile}
-            user={user} games={games} account={() => open('account')}/> :
+            user={user} games={games} account={() => open('account')} refresh={async () => {
+              const session = await api<Session>('/api/session')
+              if (version === libraryVersion.current) setSession(session)
+            }}/> :
             <div className="empty stack"><h2>Your profile</h2>
               <button className="btn primary" onClick={() => open('account')}>Sign in to view your profile</button>
             </div>}
-        </Suspense> : page === 'Discover' ? <Feed key={revision} guest={!user} games={games} hidden={hidden} times={times ?? {}}
-          openLibrary={() => navigate('Library')} edit={open} add={entry => open({entry: newGame(entry)})}/> :
+        </Suspense> : page === 'Discover' ? <Suspense fallback={<p className="muted">Loading games…</p>}>
+          <Feed key={revision} guest={!user} games={games} hidden={hidden} times={times ?? {}}
+            openLibrary={() => navigate('Library')} open={openGame}/>
+        </Suspense> :
           page === 'Wishlist' ? <Suspense fallback={<p className="muted">Loading wishlist…</p>}>
             {wishes.failed ? <div className="row">
               <p role="alert">Could not load your wishlist.</p>
@@ -411,7 +418,7 @@ function App() {
             {(dialog === 'hidden' || dialog === 'cleanup') && <HiddenGames cleanUp={dialog === 'cleanup'} games={allGames} restore={restore} remove={remove}
               archive={hide}/>}
             {(dialog === 'add' || typeof dialog === 'object') &&
-              <GameDialog start={page === 'Library' && libraryQuery.shelves ? startPlaying : undefined}
+              <GameDialog start={startPlaying}
                 game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
                 initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}
                 times={times ?? {}} confirmDismiss={confirmDismiss}
