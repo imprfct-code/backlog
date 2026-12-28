@@ -110,6 +110,7 @@ button.tier-label:hover { filter: brightness(1.08); }
 button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
 .tier-scroll:focus-visible { background: #ffffff08; }
 .tier-game:active { cursor: grabbing; }
+.tier-game[draggable=false] { cursor: pointer; }
 .tier-game[data-before=true]::after {
   content: "";
   position: absolute;
@@ -151,7 +152,7 @@ button.tier-game:has(.placeholder) {
   max-height: max(260px, 100dvh - var(--mobile-nav-height, 0px) - 32px);
   padding: 12px 16px 16px;
 }
-.tier-pool > .row:first-child { min-height: 32px; }
+.tier-pool > .row:first-child { flex-wrap: wrap; row-gap: 0; min-height: 32px; }
 .tier-pool h3 { font-size: 18px; }
 .tier-pool .tier-action { margin-left: auto; color: var(--ink); }
 .tier-pool .tier-action:hover { color: var(--rose); }
@@ -268,4 +269,17 @@ button.tier-game:has(.placeholder) {
 .tier-public figcaption span { display: block; color: var(--muted); margin-top: 2px; }
 @container tiers (max-width: 715px) {
   .tier-public .tier-board { --tier-height: 58px; }
+}
+
+.tier-pool .tier-action:last-child { color: var(--rose); }
+.tier-custom { grid-template-columns: minmax(0, 1fr); }
+.tier-custom > .row { flex-wrap: wrap; }
+.tier-results { max-height: 32dvh; overflow-y: auto; scrollbar-width: thin; }
+.tier-results button { width: 100%; padding: 6px; border-radius: 6px; text-align: left; overflow-wrap: anywhere; }
+.tier-results button:hover { background: #ffffff0b; }
+.tier-results .push { color: var(--rose); }
+.tier-choose .tier-action { justify-content: center; }
+@media (max-width: 380px) {
+  .tier-custom .store-picker span { display: none; }
+  .tier-custom .store-picker button { padding-inline: 8px; }
 }

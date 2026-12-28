@@ -11,3 +11,7 @@ dialog:has(.hidden-games) { width: min(510px, calc(100% - 32px)); }
   .hidden-list > .row { gap: 7px; }
   .hidden-list .mini { display: none; }
 }
+.hidden-views { flex-wrap: wrap; gap: 6px; }
+.hidden-views .btn { flex: auto; padding-inline: 8px; }
+.hidden-list label, .hidden-list input { cursor: pointer; }
+.hidden-list input { flex: none; }

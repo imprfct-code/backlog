@@ -22,6 +22,11 @@ export function removeOwnedWish(db: Database, userId: string, game: Game) {
   removals.get(db)?.run(userId, appId, titleKey, cover)
 }
 
+export function readWishlist(db: Database, userId: string): Wish[] {
+  return db.prepare('SELECT wish FROM wishlist WHERE user_id = ? ORDER BY rowid DESC')
+    .all(userId).map(row => JSON.parse(row.wish as string))
+}
+
 export function registerWishlist(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS wishlist (
@@ -35,7 +40,6 @@ export function registerWishlist(app: Express, db: Database) {
     CREATE INDEX IF NOT EXISTS wishlist_by_title ON wishlist(user_id, title_key);
     CREATE INDEX IF NOT EXISTS wishlist_by_cover ON wishlist(user_id, cover);
   `)
-  const select = db.prepare('SELECT wish FROM wishlist WHERE user_id = ? ORDER BY rowid DESC')
   const owned = db.prepare('SELECT game FROM games WHERE user_id = ?')
   const add = db.prepare(`
     INSERT INTO wishlist (user_id, app_id, title_key, cover, wish)
@@ -53,12 +57,8 @@ export function registerWishlist(app: Express, db: Database) {
   `)
   removals.set(db, remove)
 
-  function list(userId: string): Wish[] {
-    return select.all(userId).map(row => JSON.parse(row.wish as string))
-  }
-
   app.get('/api/wishlist', requireUser, (_req, res) => {
-    res.json({ wishlist: list(res.locals.user.id) })
+    res.json({ wishlist: readWishlist(db, res.locals.user.id) })
   })
 
   const update: RequestHandler = (req, res) => {
@@ -71,7 +71,7 @@ export function registerWishlist(app: Express, db: Database) {
     const { appId, titleKey, cover } = wishKeys(data)
     if (req.method === 'DELETE') {
       remove.run(userId, appId, titleKey, cover)
-      res.json({ wishlist: list(userId) })
+      res.json({ wishlist: readWishlist(db, userId) })
       return
     }
 
@@ -82,7 +82,7 @@ export function registerWishlist(app: Express, db: Database) {
         return
       }
     }
-    const wishlist = list(userId)
+    const wishlist = readWishlist(db, userId)
     if (!wishlist.some(item => sameGame(data, item))) {
       add.run(userId, appId, titleKey, cover, JSON.stringify(data))
       wishlist.unshift(data)

@@ -84,7 +84,18 @@ export type Game = GameInput & Progress & {
   externalId?: string
   detached?: boolean
   hidden?: boolean
+  archived?: boolean
+  kept?: boolean
   createdAt: number
+}
+
+export function changeGameVisibility(game: Game, hidden: boolean, archived = false): Game {
+  return {
+    ...game,
+    hidden: hidden || undefined,
+    archived: (hidden && archived) || undefined,
+    kept: !hidden || game.kept,
+  }
 }
 
 type PlayProgress = Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>

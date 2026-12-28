@@ -119,7 +119,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
             <button disabled={busy} onClick={() => open(entry)}
               aria-label={(entry.hidden ? 'Restore ' : 'Open ') + entry.title + ' on ' + entry.platform}>
               <span className="mini"><Cover game={entry}/></span>
-              <span>{entry.title}<span className="muted">{entry.platform} · {entry.hidden ? 'Hidden' : 'In library'}</span></span>
+              <span>{entry.title}<span className="muted">{entry.platform} · {entry.archived ? 'Archived' : entry.hidden ? 'Hidden' : 'In library'}</span></span>
               <span className="link push">{entry.hidden ? 'Restore' : 'Open'}</span>
             </button>
             <button className="icon-btn" disabled={busy} title="Add on another platform"
@@ -140,7 +140,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
       </div>
       <div className="row search-actions">
         {hiddenGames.length > 0 && <button className="row link" onClick={showHidden}>
-          <EyeOff size={16}/>Hidden games ({hiddenGames.length})
+          <EyeOff size={16}/>Hidden & archived ({hiddenGames.length})
         </button>}
         <button className="btn" onClick={() => select(newGame({ title: text.trim() }, store))}>
           <PencilLine size={16}/>Add manually

@@ -33,7 +33,7 @@ export function MobileNav({page, open, navigate}: Pick<Props, 'page' | 'open' | 
     <button aria-current={page === 'Library' ? 'page' : undefined} onClick={library}>
       <LibraryBig/><span>Library</span>
     </button>
-    <button aria-label="Add game" onClick={() => open('add')}>
+    <button aria-label={page === 'Tier list' ? 'Add to tier list' : 'Add game'} onClick={() => open('add')}>
       <SquarePlus/><span>Add</span>
     </button>
     <button aria-current={page === 'Wishlist' ? 'page' : undefined} onClick={() => navigate('Wishlist')}>

@@ -1,7 +1,10 @@
 import * as motion from 'motion/react-m'
-import { useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
-import { statuses, withoutGames, type Game, type TierRow } from '../shared'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from 'react'
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
+import { statuses, withoutGames, type Game, type Source, type TierRow } from '../shared'
+import { customGameLimit, tierKey, tierLibrary, type TierBoard, type TierGame } from '../tiers'
+import { searchStore, StorePicker } from './StoreSearch'
+import type { Wish } from '../wishlist'
 import { api } from './api'
 import { matchesTitle } from './games'
 import { Dropdown } from './Dropdown'
@@ -11,19 +14,21 @@ import './tier.css'
 type Props = {
   games: Game[]
   guest: boolean
-  add: () => void
+  adding: boolean
+  setAdding: (adding: boolean) => void
   signIn: () => void
   onVisibility: (shareId: string | null) => void
 }
-type SavedBoard = { rows: TierRow[]; shareId: string | null }
+type SavedBoard = TierBoard & { shareId: string | null }
 type PublicBoard = {
   author: string
-  rows: { label: string; games: Pick<Game, 'title' | 'cover' | 'platform'>[] }[]
+  rows: { label: string; games: Pick<TierGame, 'title' | 'cover' | 'platform'>[] }[]
 }
 type Drop = { tier: number; before?: string }
 
 const filters = [
   { value: '', label: 'All games' },
+  { value: 'custom', label: 'Custom' },
   ...['Favorites', ...statuses].map(value => ({ value, label: value })),
 ]
 const guestKey = 'backlog.guest.tiers'
@@ -31,31 +36,37 @@ const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const defaultRows: TierRow[] = ['S', 'A', 'B', 'C', 'D', 'F'].map(label => ({ label, ids: [] }))
 let pendingSave = Promise.resolve()
 
-function gameLabel(game: Pick<Game, 'title' | 'platform'>) {
-  return game.title + ' (' + game.platform + ')'
+function gameLabel(game: Pick<TierGame, 'title' | 'platform'>) {
+  return game.platform ? game.title + ' (' + game.platform + ')' : game.title
+}
+
+function guestBoard(): TierBoard {
+  const saved = JSON.parse(localStorage.getItem(guestKey) ?? '[]')
+  return Array.isArray(saved) ? { rows: saved, custom: [], hidden: [] } : saved
 }
 
 export function clearGuestRankings(ids: Set<string>) {
-  const saved = localStorage.getItem(guestKey)
-  if (saved) localStorage.setItem(guestKey, JSON.stringify(withoutGames(JSON.parse(saved), ids)))
+  const board = guestBoard()
+  localStorage.setItem(guestKey, JSON.stringify({...board, rows: withoutGames(board.rows, ids)}))
 }
 
 async function loadBoard(guest: boolean): Promise<SavedBoard> {
-  if (guest) return { rows: JSON.parse(localStorage.getItem(guestKey) ?? '[]'), shareId: null }
+  if (guest) return { ...guestBoard(), shareId: null }
   await pendingSave
   return api<SavedBoard>('/api/tiers')
 }
 
-export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
-  const [saved, setSaved] = useState<TierRow[]>()
+export function TierList({ games, guest, adding, setAdding, signIn, onVisibility }: Props) {
+  const [saved, setSaved] = useState<TierBoard>()
+  const view = useMemo(() => saved && tierLibrary(games, saved), [games, saved])
   const [saving, setSaving] = useState(false)
   const [shareId, setShareId] = useState<string | null>(null)
   const [visibilityOpen, setVisibilityOpen] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [editing, setEditing] = useState<number>()
-  const [previous, setPrevious] = useState<TierRow[]>()
-  const [selected, setSelected] = useState<Game>()
+  const [previous, setPrevious] = useState<TierBoard>()
+  const [selectedId, setSelectedId] = useState<string>()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(72)
@@ -68,9 +79,9 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     setSaved(undefined)
     setPrevious(undefined)
     setError('')
-    loadBoard(guest).then(({ rows, shareId }) => {
+    loadBoard(guest).then(({ rows, custom = [], hidden = [], shareId }) => {
       if (!active) return
-      setSaved(rows.length ? rows : defaultRows)
+      setSaved({rows: rows.length ? rows : defaultRows, custom, hidden})
       setShareId(shareId)
       onVisibility(shareId)
     }).catch(() => {
@@ -79,7 +90,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     return () => { active = false }
   }, [guest, retry, onVisibility])
 
-  function save(next: TierRow[]) {
+  function save(next: TierBoard) {
     setSaved(next)
     setError('')
     if (guest) {
@@ -93,7 +104,7 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     setSaving(true)
     const write = pendingSave.then(async () => {
       try {
-        await api<{ rows: TierRow[] }>('/api/tiers', 'PUT', { rows: next })
+        await api('/api/tiers', 'PUT', next)
       } catch {
         if (pendingSave === write) setError('Rankings not saved.')
       } finally {
@@ -123,20 +134,28 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  if (!saved) return error ? (
+  if (!saved || !view) return error ? (
     <div className="row"><span className="error">{error}</span>
       <button className="link" onClick={() => setRetry(retry + 1)}>Try again</button>
     </div>
   ) : <p className="muted">Loading rankings…</p>
 
-  const library = new Map(games.map(game => [game.id, game]))
-  const rows = saved
+  const { library, groups, rows, hiddenCount } = view
+  const { custom, hidden } = saved
+  const total = library.size - hiddenCount
+  const showHidden = filter === 'hidden'
+  const selected = selectedId && library.get(selectedId)
   const visibleRows = rows.map(row => ({ ...row, ids: row.ids.filter(id => library.has(id)) }))
   const ranked = new Set(visibleRows.flatMap(row => row.ids))
   const isDefault = !ranked.size && rows.length === defaultRows.length &&
     rows.every((row, index) => row.label === defaultRows[index].label)
-  const pool = games.filter(game => !ranked.has(game.id) && matchesTitle(game.title, query) &&
-    (filter === 'Favorites' ? game.favorite : !filter || game.status === filter))
+  const pool = [...library.values()].filter(game => {
+    if (game.hidden !== showHidden || ranked.has(game.id)) return false
+    if (!matchesTitle(game.title, query) && !game.copies.some(copy => matchesTitle(copy.title, query))) return false
+    if (showHidden) return true
+    if (filter === 'custom') return !!game.custom
+    return !filter || game.copies.some(copy => filter === 'Favorites' ? copy.favorite : copy.status === filter)
+  })
 
   function filterPool(text: string, status: string) {
     setQuery(text)
@@ -145,9 +164,21 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     tray.current?.scrollTo(0, 0)
   }
 
-  function edit(next: TierRow[]) {
-    setPrevious(rows)
-    save(next)
+  function edit(next: TierRow[], entries = custom, excluded = hidden) {
+    setPrevious(saved)
+    save({rows: next, custom: entries, hidden: excluded})
+  }
+
+  function addGame(title: string, cover: string) {
+    const existing = groups.get(tierKey(title))
+    if (existing) setSelectedId(existing.id)
+    else {
+      const game = {id: 'custom-' + crypto.randomUUID(), title, cover}
+      edit(rows, [game, ...custom])
+      filterPool('', '')
+      setSelectedId(game.id)
+    }
+    setAdding(false)
   }
 
   function rename(label: string) {
@@ -204,13 +235,14 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
     }
   }
 
-  function tile(game: Game) {
+  function tile(game: TierGame) {
     const title = gameLabel(game)
     return (
-      <motion.button key={game.id} layoutId={'tier-' + game.id} className="tier-game" title={title} aria-label={'Rank ' + title}
-        data-game={game.id} data-before={drop?.before === game.id} draggable aria-haspopup="dialog"
-        onClick={() => setSelected(game)} onDragEndCapture={endDrag}
+      <motion.button key={game.id} layoutId={'tier-' + game.id} className="tier-game" title={title} aria-label={(game.hidden ? 'Restore ' : 'Rank ') + title}
+        data-game={game.id} data-before={drop?.before === game.id} draggable={!game.hidden} aria-haspopup="dialog"
+        onClick={() => setSelectedId(game.id)} onDragEndCapture={endDrag}
         onDragStartCapture={event => {
+          if (game.hidden) return event.preventDefault()
           dragging.current = game.id
           event.dataTransfer.effectAllowed = 'move'
           event.dataTransfer.setData('text/plain', game.id)
@@ -227,8 +259,8 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
           ? local ? 'This link only works on this device.' : 'Share the address in your browser.'
           : 'Only you can see this list. Publish to let friends view it.'}</span>
         <span role="status" className="muted">
-          {error ? <span className="error">{error} <button className="link" onClick={() => save(rows)}>Retry</button></span>
-            : saving ? 'Saving…' : ranked.size + ' of ' + games.length + ' ranked'}
+          {error ? <span className="error">{error} <button className="link" onClick={() => save(saved)}>Retry</button></span>
+            : saving ? 'Saving…' : ranked.size + ' of ' + total + ' ranked'}
         </span>
         <button className="tier-action" disabled={!previous} onClick={undo} aria-keyshortcuts="Control+Z Meta+Z"
           title="Undo last edit" aria-label="Undo"><Undo2 size={15}/><span>Undo</span></button>
@@ -265,30 +297,28 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
             <button className="tier-action" onClick={() => setEditing(rows.length)}><Plus size={15}/>Add tier</button>
           )}
         </div>
-        <div className="tier-pool" {...zone(-1)}>
+        <div className="tier-pool" {...(!showHidden && zone(-1))}>
           <div className="row">
-            <h3>Unranked</h3><span className="muted">{pool.length}</span>
-            {query || filter ? <button className="tier-action" onClick={() => filterPool('', '')}>Clear filters</button>
-              : pool.length > 0 && <span className="muted push">Choose a cover to rank</span>}
+            <h3>{showHidden ? 'Hidden' : 'Unranked'}</h3><span className="muted">{pool.length}</span>
+            {(query || filter) && <button className="tier-action" onClick={() => filterPool('', '')}>Clear filters</button>}
+            <button className="tier-action" aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus size={15}/>Add game</button>
           </div>
           <div className="tier-tools">
             <div className="search">
               <Search size={15}/>
-              <input aria-label="Search unranked games" placeholder="Search" value={query}
+              <input aria-label={showHidden ? 'Search hidden games' : 'Search unranked games'} placeholder="Search" value={query}
                 onChange={event => filterPool(event.target.value, filter)} />
               {query && <button aria-label="Clear search" onClick={() => filterPool('', filter)}><X size={14}/></button>}
             </div>
-            <Dropdown label="Filter unranked games" value={filter} options={filters}
+            <Dropdown label="Filter unranked games" value={filter} options={[...filters, {value: 'hidden', label: 'Hidden', hint: String(hiddenCount)}]}
               onChange={value => filterPool(query, value)}/>
           </div>
-          <motion.div layoutScroll className="tier-scroll" ref={tray} role="region" aria-label="Unranked games" tabIndex={0}>
+          <motion.div layoutScroll className="tier-scroll" ref={tray} role="region" aria-label={showHidden ? 'Hidden games' : 'Unranked games'} tabIndex={0}>
             <div className="tier-games">{pool.slice(0, limit).map(tile)}</div>
             {pool.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 72)}>Show more</button>}
             {!pool.length && <p className="muted">
-              {ranked.size === games.length ? <>
-                {games.length ? 'All games ranked. ' : 'No games yet. '}
-                <button className="link" onClick={add}>Add a game</button>
-              </> : 'No matching games.'}
+              {showHidden && !hiddenCount ? 'No hidden games.' : filter || query ? 'No matching games.' :
+                total ? 'All games ranked.' : 'Add a game to start ranking.'}
             </p>}
           </motion.div>
         </div>
@@ -302,9 +332,91 @@ export function TierList({ games, guest, add, signIn, onVisibility }: Props) {
           onVisibility(id)
         }}/>}
 
-      {selected && <ChooseRank game={selected} rows={visibleRows} move={move} close={() => setSelected(undefined)}/>}
+      {adding && <AddTierGame initial={query} groups={groups} atLimit={custom.length >= customGameLimit}
+        add={addGame} close={() => setAdding(false)}/>}
+      {!adding && selected && <ChooseRank game={selected} rows={visibleRows} move={move} close={() => setSelectedId(undefined)}
+        toggleHidden={() => {
+          const excluded = selected.hidden ? hidden.filter(key => key !== selected.key) : [...hidden, selected.key]
+          edit(withoutGames(rows, new Set([selected.id])), custom, excluded)
+          setSelectedId(undefined)
+        }}
+        remove={id => {
+          const copy = selected.copies[0]
+          const next = copy ? rows.map(row => ({ ...row, ids: row.ids.map(value => value === id ? copy.id : value) }))
+            : withoutGames(rows, new Set([id]))
+          edit(next, custom.filter(game => game.id !== id), copy ? hidden : hidden.filter(key => key !== selected.key))
+          setSelectedId(undefined)
+        }}/>}
     </section>
   )
+}
+
+type AddProps = {
+  initial: string
+  groups: Map<string, TierGame>
+  atLimit: boolean
+  add: (title: string, cover: string) => void
+  close: () => void
+}
+
+function AddTierGame({initial, groups, atLimit, add, close}: AddProps) {
+  const [text, setText] = useState(initial.slice(0, 256))
+  const [store, setStore] = useState<Source>('Steam')
+  const [results, setResults] = useState<Wish[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const title = text.trim()
+  const existing = groups.get(tierKey(title))
+  const full = atLimit && !existing
+
+  async function search(source: Source) {
+    setStore(source)
+    setResults([])
+    setMessage('')
+    if (!title || title.length > 100 || busy) return
+    setBusy(true)
+    try {
+      const games = await searchStore(title, source)
+      setResults(games)
+      if (!games.length) setMessage('No covers found. You can still add the title.')
+    } catch (error) {
+      setMessage((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <Modal close={close}>
+    <form className="stack tier-custom" onSubmit={event => {
+      event.preventDefault()
+      if (title && !full) add(title, '')
+    }}>
+      <h2 id="dialog-title">Add to tier list</h2>
+      <label className="field">Game title
+        <input autoFocus required maxLength={256} placeholder="Mirror’s Edge" value={text} readOnly={busy}
+          onChange={event => { setText(event.target.value); setResults([]); setMessage('') }}/>
+      </label>
+      {existing ? <p className="muted">{existing.hidden ? 'This game is hidden from your tier list.' : 'This game is already on your list.'}</p> :
+        full ? <p className="error">You can add up to {customGameLimit} custom games.</p> : <>
+          <div className="row">
+            <StorePicker value={store} onChange={search} disabled={busy}/>
+            <button type="button" className="btn push" onClick={() => search(store)}
+              disabled={busy || !title || title.length > 100}><Search size={15}/>{busy ? 'Searching…' : 'Find cover'}</button>
+          </div>
+          {message && <p className="muted" role="status">{message}</p>}
+          {!!results.length && <div className="tier-results">
+            {results.map((game, index) => (
+              <button className="row" type="button" key={index} onClick={() => add(game.title, game.cover)}>
+                <span className="mini"><Cover game={game}/></span>
+                <span>{game.title}</span><Plus size={16} className="push"/>
+              </button>
+            ))}
+          </div>}
+          <p className="muted">Pick a cover or add just the title. Custom games stay out of your library.</p>
+        </>}
+      <button className="btn primary" disabled={!title || full}>{existing ? 'Open game' : 'Add without cover'}</button>
+    </form>
+  </Modal>
 }
 
 type EditorProps = {
@@ -354,13 +466,16 @@ function TierEditor({ row, save, cancel, remove }: EditorProps) {
 }
 
 type RankProps = {
-  game: Game
+  game: TierGame
+  toggleHidden: () => void
+  remove: (id: string) => void
   rows: TierRow[]
   move: (id: string, tier: number, before?: string) => void
   close: () => void
 }
 
-function ChooseRank({ game, rows, move, close }: RankProps) {
+function ChooseRank({ game, rows, move, close, remove, toggleHidden }: RankProps) {
+  const custom = game.custom
   const rank = rows.findIndex(row => row.ids.includes(game.id))
   const position = rows[rank]?.ids.indexOf(game.id)
 
@@ -372,13 +487,13 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
           <div>
             <h2 id="dialog-title">{game.title}</h2>
             <p className="muted row">
-              <span>{game.platform}</span>
-              <span>{rank < 0 ? 'Unranked' : rows[rank].label}</span>
+              <span>{game.platform ?? 'Custom'}</span>
+              <span>{game.hidden ? 'Hidden' : rank < 0 ? 'Unranked' : rows[rank].label}</span>
               {rank >= 0 && <span>{position + 1} of {rows[rank].ids.length}</span>}
             </p>
           </div>
         </div>
-        <div className="tier-choices" role="group" aria-label="Choose a tier">
+        {!game.hidden && <div className="tier-choices" role="group" aria-label="Choose a tier">
           {rows.map((row, index) => (
             <button className="tier-label" key={index} aria-pressed={rank === index} data-long={row.label.length > 8}
               onClick={() => {
@@ -386,7 +501,7 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
                 close()
               }}>{row.label}</button>
           ))}
-        </div>
+        </div>}
         {rank >= 0 && <>
           <div className="row">
             <button className="btn wide" disabled={position === 0} onClick={() => move(game.id, rank, rows[rank].ids[position - 1])}>
@@ -397,6 +512,11 @@ function ChooseRank({ game, rows, move, close }: RankProps) {
           </div>
           <button className="link" onClick={() => {move(game.id, -1); close()}}>Move to unranked</button>
         </>}
+        {game.hidden ? <button className="btn primary" onClick={toggleHidden}><Eye size={16}/>Restore to unranked</button> :
+          <button className="tier-action" onClick={toggleHidden}><EyeOff size={16}/>Hide from tier list</button>}
+        {custom && <button className="tier-action" onClick={() => remove(custom.id)}>
+          <Trash2 size={15}/>{game.copies.length ? 'Remove custom copy' : 'Remove from tier list'}
+        </button>}
       </div>
     </Modal>
   )
@@ -498,7 +618,7 @@ export function PublicTierList({ id }: { id: string }) {
                   {row.games.map((game, position) => (
                     <figure key={position} aria-label={gameLabel(game)} title={gameLabel(game)}>
                       <span className="tier-game"><Cover game={game}/></span>
-                      <figcaption>{game.title}<span>{game.platform}</span></figcaption>
+                      <figcaption>{game.title}{game.platform && <span>{game.platform}</span>}</figcaption>
                     </figure>
                   ))}
                 </div>

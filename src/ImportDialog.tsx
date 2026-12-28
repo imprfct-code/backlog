@@ -6,7 +6,7 @@ import { PlatformIcon } from './ui'
 import { Connection, sources, type ConnectionProps, type ImportSettings, type Source } from './Connections'
 import './account.css'
 
-type Result = { games: Game[], added: number, updated: number, skipped: number, sync: SyncStatus }
+type Result = { games: Game[], added: number, archived: number, updated: number, skipped: number, sync: SyncStatus }
 
 type Props = ConnectionProps & {
   initialPlatform?: Source
@@ -44,7 +44,7 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
     const form = event.currentTarget
     const fields = new FormData(form)
     try {
-      const payload: Record<string, unknown> = {platform}
+      const payload: Record<string, unknown> = {platform, archive: fields.has('archive')}
       if (fileMode) {
         const file = fields.get('file') as File
         if (file.size > 12_000_000) throw new Error('Choose a file of 12 MB or less.')
@@ -108,6 +108,12 @@ export default function ImportDialog({guest, initialPlatform = 'Steam', signIn, 
                   'We read public games and trophies through an unofficial PSN connection.'}</span>
               </label>
             )}
+            <label className="field">
+              <span className="row"><input type="checkbox" name="archive" defaultChecked disabled={busy}/>
+                Archive rarely played games</span>
+              <span className="muted">Applies to new imports with 0–3 hours played and no activity recorded in 90 days.
+                Restore them from Library filters.</span>
+            </label>
             <button type="submit" className="btn primary" disabled={busy}>
               <CloudDownload size={17}/>{busy ? 'Importing…' : fileMode || linked ? 'Import games' : 'Import and link'}
             </button>

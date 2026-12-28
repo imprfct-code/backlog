@@ -55,7 +55,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   app.use('/api', express.json())
 
   registerAuth(app, db)
-  const syncNext = registerLibrary(app, db)
+  const syncNext = registerLibrary(app, db, loadTimes)
   registerLists(app, db)
   registerWishlist(app, db)
   registerBackground(app, db)

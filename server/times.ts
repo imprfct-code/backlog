@@ -18,7 +18,7 @@ export function normalizeTitle(title: string) {
   return title.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
 }
 
-function lookup(index: TimeIndex, title: string, steamId?: string) {
+export function lookupTime(index: TimeIndex, title: string, steamId?: string) {
   const steam = steamId && index['steam:' + steamId]
   if (steam) return steam
   const key = normalizeTitle(title)
@@ -85,7 +85,7 @@ export function registerTimes(app: Express, loadTimes: TimeLoader) {
     const tags: Record<string, string[]> | undefined = index.tags && Object.create(null)
     for (const title of data.titles) {
       const steamId = data.steamIds?.[title]
-      const result = lookup(index.times, title, steamId)
+      const result = lookupTime(index.times, title, steamId)
       if (result) times[title] = result
       if (index.tags && tags) {
         const steam = steamId && lookupTags(index.tags, 'steam:' + steamId)

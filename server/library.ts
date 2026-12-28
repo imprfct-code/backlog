@@ -3,21 +3,22 @@ import type { Express } from 'express'
 import { z } from 'zod'
 import { catalog, catalogId, validCover } from '../catalog.ts'
 import {
-  applyGameChanges, mergedProgress, platforms, resolveStatus, sources, statuses,
-  type Game, type ImportedGame, type Review, type Source,
+  applyGameChanges, changeGameVisibility, mergedProgress, platforms, resolveStatus, sources, statuses,
+  type Game, type ImportedGame, type Review, type Source, type TierRow,
 } from '../shared.ts'
-import { sameGame } from '../wishlist.ts'
+import { lookup, sameGame } from '../wishlist.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
 import { requireUser } from './auth.ts'
 import { avatarFor } from './avatars.ts'
 import { appendGame, readLists, removeFromLists } from './lists.ts'
-import { readPlan, removeFromPlan } from './plan.ts'
+import { readPlan, removeFromPlan, storedPlan } from './plan.ts'
 import { indexImports, registerProgress } from './progress.ts'
 import { parsePsn } from './psn.ts'
 import { parseSteam } from './steam.ts'
+import { lookupTime, type TimeIndex, type TimeLoader } from './times.ts'
 import { removeFromTiers } from './tiers.ts'
-import { removeOwnedWish } from './wishlist.ts'
+import { readWishlist, removeOwnedWish } from './wishlist.ts'
 
 const reviewInput = z.strictObject({
   text: z.string().trim().min(1).max(4000),
@@ -49,10 +50,14 @@ const selection = z.strictObject({
 const statusUpdate = selection.extend({
   status: z.enum([...statuses, 'auto']),
 })
-const visibilityUpdate = selection.extend({ hidden: z.boolean() })
+const visibilityUpdate = selection.extend({
+  hidden: z.boolean(),
+  archived: z.boolean().optional(),
+})
 const importPlatform = z.enum(sources)
 const importInput = z.strictObject({
   platform: importPlatform,
+  archive: z.boolean().optional(),
   profile: z.string().trim().min(1).max(500).optional(),
   data: z.unknown().optional(),
 }).refine(input => (input.profile === undefined) !== (input.data === undefined))
@@ -95,7 +100,32 @@ function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game 
   })
 }
 
-export function registerLibrary(app: Express, db: Database) {
+function rarelyPlayed(game: Game, times?: TimeIndex) {
+  if (!game.externalId || game.archived || game.detached || game.kept || game.statusMode !== 'auto' ||
+      game.favorite || game.notes || game.review || game.minutes > 180) return false
+  if (game.lastPlayed && Date.now() - game.lastPlayed < 90 * 86_400_000) return false
+  // Trophy-only exports don't tell us how long someone played.
+  if (!game.minutes && (game.platform === 'PSN' || game.earned || game.lastPlayed)) return false
+  if (game.earned && (!game.total || game.earned >= game.total / 4)) return false
+  const steamId = game.platform === 'Steam' ? game.externalId : undefined
+  const story = game.hours ? game.hours * 60 : times && lookupTime(times, game.title, steamId)?.main
+  return !story || game.minutes < story / 2
+}
+
+function protectedGames(db: Database, userId: string) {
+  const ids = new Set(readLists(db, userId).flatMap(list => list.ids))
+  for (const step of storedPlan(db, userId)?.steps ?? []) ids.add(step.id)
+  const avatar = db.prepare('SELECT game_id FROM avatars WHERE user_id = ?').get(userId)
+  if (typeof avatar?.game_id === 'string') ids.add(avatar.game_id)
+  const tier = db.prepare('SELECT rows FROM tier_lists WHERE user_id = ?').get(userId)
+  if (tier) {
+    const rows: TierRow[] = JSON.parse(tier.rows as string)
+    for (const row of rows) for (const id of row.ids) ids.add(id)
+  }
+  return ids
+}
+
+export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoader) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS games (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -162,8 +192,9 @@ export function registerLibrary(app: Express, db: Database) {
     for (const row of platformGames.iterate(userId, game.platform)) {
       const existing = readGame(row)
       if (existing.id === game.id || !sameGame(existing, game)) continue
-      return existing.hidden ? 'Restore this game from Hidden games first.'
-        : 'This game is already in your library on ' + game.platform + '.'
+      if (existing.archived) return 'Restore this game from Archive first.'
+      if (existing.hidden) return 'Restore this game from Hidden first.'
+      return 'This game is already in your library on ' + game.platform + '.'
     }
   }
 
@@ -307,6 +338,8 @@ export function registerLibrary(app: Express, db: Database) {
       if (entry) exclude.run(userId, 'Catalog', String(entry))
       if (game.externalId) exclude.run(userId, game.platform, game.externalId)
       if (game.psnPlayId) exclude.run(userId, game.platform, game.psnPlayId)
+      // Play history and trophy exports can use unrelated IDs for the same title.
+      if (game.platform === 'PSN' && game.externalId) exclude.run(userId, 'PSN', 'title:' + titleKey(game.title))
       remove.run(userId, game.id)
     }
     removeFromTiers(db, userId, ids)
@@ -329,6 +362,14 @@ export function registerLibrary(app: Express, db: Database) {
     })
   }
 
+  app.get('/api/games/cleanup', requireUser, async (_req, res) => {
+    const userId = res.locals.user.id
+    const index = await loadTimes()
+    const keep = protectedGames(db, userId)
+    const candidates = list(userId).filter(game => !keep.has(game.id) && rarelyPlayed(game, index?.times))
+    res.json({ ids: candidates.map(game => game.id) })
+  })
+
   app.post('/api/games/visibility', requireUser, (req, res) => {
     const { data } = visibilityUpdate.safeParse(req.body)
     if (!data) {
@@ -337,7 +378,10 @@ export function registerLibrary(app: Express, db: Database) {
     }
     const userId = res.locals.user.id
     const changed = withSelection(userId, new Set(data.ids), (owner, games) => {
-      for (const game of games) upsert.run(owner, game.id, JSON.stringify({ ...game, hidden: data.hidden || undefined }))
+      for (const game of games) {
+        const updated = changeGameVisibility(game, data.hidden, data.archived)
+        upsert.run(owner, game.id, JSON.stringify(updated))
+      }
     })
     if (!changed) {
       res.status(404).json({ error: 'One or more games were not found.' })
@@ -439,11 +483,13 @@ export function registerLibrary(app: Express, db: Database) {
       return
     }
 
+    const index = data.archive ? await loadTimes() : undefined
     const result = db.transaction(() => {
       const now = Date.now()
       if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], now, now, userId, platform, syncId)) return
       const removed = new Set(exclusions.all(userId, platform).map(row => row.external_id))
-      const incoming = items.filter(({ externalId, psnPlayId }) => {
+      const incoming = items.filter(({ externalId, psnPlayId, title }) => {
+        if (platform === 'PSN' && removed.has('title:' + titleKey(title))) return false
         if (!removed.has(externalId) && (!psnPlayId || !removed.has(psnPlayId))) return true
         // A later combined PSN import can reveal the other ID for a removed game.
         if (psnPlayId && !removed.has(psnPlayId)) exclude.run(userId, platform, psnPlayId)
@@ -451,26 +497,37 @@ export function registerLibrary(app: Express, db: Database) {
         return false
       })
       let added = 0
+      let archived = 0
       let skipped = items.length - incoming.length
       const games = gamesFor(userId, platform)
       const imported = indexImports(platform, games, incoming)
+      const wished = lookup(readWishlist(db, userId))
+      const archivedTitles = new Set(games.filter(game => game.archived).map(game => titleKey(game.title)))
       const manual = new Map(games.filter(game => !game.externalId).map(game => [titleKey(game.title), game]))
       for (const item of incoming) {
         const key = titleKey(item.title)
         const previous = imported.get(item.externalId) ?? (item.psnPlayId ? imported.get(item.psnPlayId) : undefined)
           ?? manual.get(key)
-        if (previous?.hidden) {
+        if (previous?.hidden || (!previous && archivedTitles.has(key))) {
           skipped++
           continue
         }
-        const game = mergeGame(platform, item, previous)
+        let game = mergeGame(platform, item, previous)
+        if (!previous) {
+          if (wished(game)) game.kept = true
+          if (data.archive && rarelyPlayed(game, index?.times)) {
+            game = changeGameVisibility(game, true, true)
+            archived++
+          } else added++
+        } else if (!previous.externalId) {
+          game.kept = true
+          manual.delete(key)
+        }
         save(userId, game)
-        if (!previous) added++
-        else if (!previous.externalId) manual.delete(key)
         if (game.externalId) imported.set(game.externalId, game)
         if (game.psnPlayId) imported.set(game.psnPlayId, game)
       }
-      return { added, updated: items.length - added - skipped, skipped }
+      return { added, archived, updated: items.length - added - archived - skipped, skipped }
     })
     if (!result) {
       res.status(409).json({ error: 'This sync is no longer active.' })

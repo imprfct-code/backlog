@@ -1,7 +1,7 @@
 import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
+  Archive, ArrowDownWideNarrow, Check, Clock3, CloudDownload, Columns3, EyeOff, Heart, NotebookPen, Star, Trophy,
   ListPlus, Plus, RefreshCw, Search, SlidersHorizontal, SquareCheck, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
@@ -273,8 +273,9 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
             <Dropdown label="Time left" value={left} options={timeOptions} onChange={left => update({left})}/>
             <div className="filter-actions">
               <button className="link" disabled={!activeFilters} onClick={() => update({platform: '', genre: '', left: ''})}>Reset</button>
-              {hiddenCount > 0 && <button className="tool" onClick={showHidden} title="Hidden games" aria-label={'Hidden games, ' + hiddenCount}>
-                <EyeOff size={16}/><span>Hidden games</span>{hiddenCount}
+              {(hiddenCount > 0 || games.some(game => game.externalId)) && <button className="tool" onClick={showHidden}
+                title="Hidden games, archive and cleanup" aria-label="Hidden games, archive and cleanup">
+                <Archive size={16}/><span>{hiddenCount ? 'Hidden & archived' : 'Clean up'}</span>{hiddenCount || null}
               </button>}
             </div>
           </div>
@@ -333,7 +334,7 @@ export default function Library({ query, games, lists, times, add, edit, hide, h
             update({q: '', platform: '', genre: '', left: '', status: '', favorites: ''})
           }}>Clear filters</button></> :
             hiddenCount ? <><h3>All your games are hidden</h3>
-              <button className="link" onClick={showHidden}>View hidden games</button></> :
+              <button className="link" onClick={showHidden}>View hidden and archived games</button></> :
             <><h3>Your library is empty</h3><p>Import your games from Steam or PlayStation, or add one to start.</p>
               <button className="btn primary" onClick={add}><Plus size={16}/>Add your first game</button></>}
         </div>

@@ -10,7 +10,7 @@ import { useProgress } from './useProgress'
 import { useNavigation } from './navigation'
 import { NowPlaying, Landscape } from './NowPlaying'
 import { QuickStart, StarterShelf } from './QuickStart'
-import { applyGameChanges, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
+import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type Game, type GameChanges, type GameInput, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
 import { api } from './api'
 import { catalog, catalogId } from '../catalog'
 import type { GameList } from '../lists'
@@ -164,7 +164,9 @@ function App() {
 
   function checkDuplicate(data: GameInput, id?: string) {
     const copy = allGames.find(game => game.id !== id && game.platform === data.platform && sameGame(game, data))
-    if (copy) throw new Error(copy.hidden ? 'Restore this game from Hidden games first.' : 'This game is already in your library on ' + data.platform + '.')
+    if (copy?.archived) throw new Error('Restore this game from Archive first.')
+    if (copy?.hidden) throw new Error('Restore this game from Hidden first.')
+    if (copy) throw new Error('This game is already in your library on ' + data.platform + '.')
   }
 
   async function addGame(data: GameInput, listId?: string) {
@@ -250,12 +252,12 @@ function App() {
     await changeVisibility([game], true)
   }
 
-  async function changeVisibility(selected: Game[], hide: boolean) {
+  async function changeVisibility(selected: Game[], hide: boolean, archived = false) {
     const ids = new Set(selected.map(game => game.id))
-    const apply = (items: Game[]) => items.map(game => ids.has(game.id) ? {...game, hidden: hide} : game)
+    const apply = (items: Game[]) => items.map(game => ids.has(game.id) ? changeGameVisibility(game, hide, archived) : game)
     if (user) {
       const {plan, avatar} = await api<{plan: PlayPlan | null, avatar: string | null}>(
-        '/api/games/visibility', 'POST', {ids: [...ids], hidden: hide})
+        '/api/games/visibility', 'POST', {ids: [...ids], hidden: hide, archived})
       if (version !== libraryVersion.current) return
       setGames(apply)
       setPlan(plan)
@@ -264,7 +266,7 @@ function App() {
     if (page === 'Discover' || page === 'Tier list') setRevision(value => value + 1)
     if (dialog && dialog !== 'hidden') open()
     const subject = selected.length === 1 ? selected[0].title : selected.length + ' games'
-    setNotice(hide ? {text: subject + ' hidden', undo: selected} : subject + ' restored')
+    setNotice(archived ? subject + ' archived' : hide ? {text: subject + ' hidden', undo: selected} : subject + ' restored')
   }
 
   async function remove(game: Game) {
@@ -299,6 +301,7 @@ function App() {
   if (!session) return <div className="loading"><img src="/mark.svg" width={44} alt="Loading Backlog"/></div>
 
   if (publicId) return <PublicTierList id={publicId}/>
+  const addingToTier = page === 'Tier list' && dialog === 'add'
   const close = () => open()
   const add = () => open('add')
   const hide = (selected: Game[]) => changeVisibility(selected, true)
@@ -352,7 +355,8 @@ function App() {
               setNotice(wish.title + ' moved to your library')
             }}/>}
           </Suspense> :
-          page === 'Tier list' ? <TierList key={revision} onVisibility={onVisibility} guest={!user} games={games} add={add} signIn={() => open('account')}/> :
+          page === 'Tier list' ? <TierList key={revision} onVisibility={onVisibility} guest={!user} games={allGames}
+            adding={addingToTier} setAdding={adding => open(adding ? 'add' : undefined)} signIn={() => open('account')}/> :
           page === 'Statistics' ? <Suspense fallback={<p className="muted">Loading statistics…</p>}>
             <Statistics games={games} times={times ?? {}} edit={open} query={libraryQuery}
               view={filters => { navigate('Library'); libraryQuery.update(filters) }}/>
@@ -368,7 +372,7 @@ function App() {
         {hasSamples && page === 'Library' && <button className="clear-samples" onClick={() => open('samples')}>Clear sample games</button>}
       </main>
       <MobileNav page={page} navigate={navigate} open={open}/>
-      {dialog && (
+      {dialog && !addingToTier && (
         <Modal close={() => (confirmDismiss.current ?? close)()} key={typeof dialog === 'string' ? dialog : 'id' in dialog ? dialog.id : 'new'}>
           {dialog === 'menu' && <MobileMenu user={user} navigate={navigate} open={open} hasPlan={!!plan}/>}
           <Suspense fallback={<p className="muted">Loading…</p>}>
@@ -388,9 +392,11 @@ function App() {
                 if (result.games.some(game => !game.hidden && game.status === 'Playing')) setGuide(false)
                 wishes.acquired(result.games)
                 if (active) showLibrary()
-                setNotice(result.added + ' added, ' + result.updated + ' updated' + (result.skipped ? ', ' + result.skipped + ' skipped' : ''))
+                setNotice(result.added + ' added, ' + result.updated + ' updated'
+                  + (result.archived ? ', ' + result.archived + ' archived' : '') + (result.skipped ? ', ' + result.skipped + ' skipped' : ''))
               }}/>}
-            {dialog === 'hidden' && <HiddenGames games={hiddenGames} restore={restore} remove={remove}/>}
+            {dialog === 'hidden' && <HiddenGames games={allGames} restore={restore} remove={remove}
+              archive={selected => changeVisibility(selected, true, true)}/>}
             {(dialog === 'add' || typeof dialog === 'object') &&
               <GameDialog game={typeof dialog === 'object' && 'id' in dialog ? dialog : undefined}
                 initial={typeof dialog === 'object' && 'entry' in dialog ? dialog.entry : undefined}

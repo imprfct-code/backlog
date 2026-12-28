@@ -22,7 +22,7 @@ const planInput = z.strictObject({
   steps.reduce((sum, step) => sum + step.minutes, 0) <= budget
 )
 
-function storedPlan(db: Database, userId: string): PlayPlan | null {
+export function storedPlan(db: Database, userId: string): PlayPlan | null {
   const row = db.prepare('SELECT plan FROM play_plans WHERE user_id = ?').get(userId)
   if (!row) return null
   const plan: PlayPlan = JSON.parse(row.plan as string)
