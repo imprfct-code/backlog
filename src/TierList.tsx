@@ -27,7 +27,6 @@ type Props = {
 type SavedBoard = TierBoard & { shareId: string | null }
 type PublicBoard = {
   author: string
-  username: string
   rows: { label: string; games: Pick<TierGame, 'title' | 'cover' | 'platform'>[] }[]
 }
 
@@ -212,11 +211,9 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
 
   function tile(game: TierGame, inRow = false) {
     const title = gameLabel(game)
-    if (inRow && dragged === game && drop) {
-      return <span key="target" className="tier-game tier-target" aria-hidden="true"><StoreCover game={game}/></span>
-    }
+    if (inRow && dragged === game && drop) return <span key="target" className="tier-game tier-target" aria-hidden="true"/>
     return (
-      <motion.button key={game.id} layout="position" layoutId={'tier-' + game.id} className="tier-game" title={title}
+      <motion.button key={game.id} layout layoutId={dragged === game ? undefined : 'tier-' + game.id} className="tier-game"
         aria-label={(game.hidden ? 'Restore ' : 'Rank ') + title} aria-haspopup="dialog"
         data-game={game.id} data-source={dragged === game} data-hidden={game.hidden}
         draggable={false} onDragStart={event => event.preventDefault()}
@@ -238,10 +235,9 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
         event.preventDefault()
       }}>
       {createPortal(<div ref={ghost} className="tier-ghost" aria-hidden="true">
-        {dragged && <>
-          <div className="tier-game"><StoreCover key={dragged.id} game={dragged}/></div>
-          {drop && <span>{drop.tier < 0 ? 'Unranked' : preview[drop.tier].label + ' · ' + (preview[drop.tier].ids.indexOf(dragged.id) + 1)}</span>}
-        </>}
+        {dragged && <motion.div className="tier-game" layoutId={'tier-' + dragged.id} transition={{type: false}}>
+          <StoreCover game={dragged}/>
+        </motion.div>}
       </div>, document.body)}
       <div className="tier-top row">
         <span className="muted">{guest ? 'Guest rankings stay on this device.' : shareId
@@ -601,29 +597,21 @@ export function PublicTierList({ id }: { id: string }) {
 
   return (
     <main className="tier-public">
-      <header>
-        <a href="/" className="brand" aria-label="Back to backlog"><img src="/mark.svg" alt=""/>backlog</a>
-      </header>
       {board === undefined ? <Skeleton view="Tier list"/> : !board ? (
         <div className="stack">
           <h1>Tier list unavailable</h1>
           <p className="muted">Check the address or ask the owner if this list is still public.</p>
           <a className="link" href="/">Go to backlog</a>
         </div>
-      ) : (
-        <section className="tiers">
-          <h1>Tier list</h1>
-          <p className="muted">By <a className="link" href={'/profile/' + board.username}>{board.author}</a></p>
+      ) : !board.rows.some(row => row.games.length) ? <p className="muted">No games ranked yet.</p> : (
+        <section className="tiers" aria-label={'Tier list by ' + board.author}>
           <div className="tier-board">
             {board.rows.map((row, index) => (
-              <div className="tier-rank" key={index}>
+              <div className="tier-rank" key={index} hidden={!row.games.length}>
                 <h2 className="tier-label" data-long={row.label.length > 2}>{row.label}</h2>
                 <div className="tier-slots">
                   {row.games.map(game => (
-                    <figure key={game.title} aria-label={gameLabel(game)} title={gameLabel(game)}>
-                      <GameLink className="tier-game" game={game}><StoreCover game={game}/></GameLink>
-                      <figcaption>{game.title}{game.platform && <span>{game.platform}</span>}</figcaption>
-                    </figure>
+                    <GameLink key={game.title} className="tier-game" game={game}><StoreCover game={game}/></GameLink>
                   ))}
                 </div>
               </div>

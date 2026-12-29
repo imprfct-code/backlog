@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 type Target = {tier: number, before?: string}
 type Drag = {id: string, target?: Target}
@@ -37,11 +37,21 @@ export function useTierDrag() {
   const suppressClick = useRef(false)
   useEffect(() => () => cancel.current?.(), [])
 
+  useLayoutEffect(() => {
+    const cover = ghost.current
+    if (!cover) return
+    const slot = document.querySelector<HTMLElement>('.tier-target')
+    cover.style.scale = slot ? String(slot.offsetWidth / cover.offsetWidth) : ''
+  }, [drag?.target?.tier])
+
   function begin(event: ReactPointerEvent<HTMLButtonElement>, id: string, move: Move) {
     if (!event.isPrimary || event.button !== 0 || cancel.current) return
     const board = event.currentTarget.closest<HTMLElement>('.tiers')
     if (!board) return
     const {pointerId, clientX, clientY, pointerType} = event
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const grabX = clientX - bounds.left
+    const grabY = clientY - bounds.top
     const touch = pointerType === 'touch'
     const tray = board.querySelector<HTMLElement>('.tier-pool')
     const source = event.currentTarget.closest<HTMLElement>('.tier-rank')
@@ -93,14 +103,16 @@ export function useTierDrag() {
         }
         active = true
         if (source) source.style.minHeight = source.offsetHeight + 'px'
+        if (ghost.current) {
+          ghost.current.style.width = bounds.width + 'px'
+          ghost.current.style.transformOrigin = `${grabX}px ${grabY}px`
+        }
         suppressClick.current = true
         board?.setPointerCapture(pointerId)
         setDrag({id})
       }
       if (ghost.current) {
-        const top = y < 166 ? y + 76 : y - (touch ? 86 : 64)
-        const left = Math.max(35, Math.min(x, window.innerWidth - 35))
-        ghost.current.style.transform = `translate3d(${left}px, ${top}px, 0)`
+        ghost.current.style.translate = `${x - grabX}px ${y - grabY}px`
       }
       update()
       if (!frame) frame = requestAnimationFrame(scroll)
