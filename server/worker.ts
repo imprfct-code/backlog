@@ -59,6 +59,7 @@ export default {
     headers.set('host', url.host)
     headers.set('x-forwarded-proto', url.protocol.slice(0, -1))
     headers.set('x-forwarded-for', headers.get('cf-connecting-ip') ?? '127.0.0.1')
+    headers.set('cf-ipcountry', request.cf?.country ?? '')
     try {
       return await env.BACKLOG.getByName('app').fetch(new Request(request, { headers }))
     } catch {

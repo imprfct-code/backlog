@@ -291,8 +291,8 @@ export default function GameDialog({game, games, start, lists, guest, hidden, in
     }
   }
 
-  function bookmark({title, cover, appId, platform, genre, release}: Wish) {
-    const wish = {title: title.trim(), cover, appId, platform, genre, release}
+  function bookmark({title, cover, appId, psnId, platform, genre, release}: Wish) {
+    const wish = {title: title.trim(), cover, appId, psnId, platform, genre, release}
     if (!wish.title) return null
     const saved = savedWish?.(wish)
     const label = saved ? 'Remove from wishlist' : 'Add to wishlist'

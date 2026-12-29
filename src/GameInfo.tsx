@@ -20,12 +20,14 @@ type Title = {
   hours?: number | null
 }
 
-export function GameLink({game, children, className}: {game: Title, children: ReactNode, className?: string}) {
+export function GameLink({game, children, className, storeLinks}: {
+  game: Title, children: ReactNode, className?: string, storeLinks?: ReactNode
+}) {
   const [open, setOpen] = useState(false)
   return <>
     <button type="button" className={className} aria-label={'About ' + game.title} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{children}</button>
-    {open && createPortal(<Modal close={() => setOpen(false)}><GameInfo game={game}/></Modal>, document.body)}
+    {open && createPortal(<Modal close={() => setOpen(false)}><GameInfo game={game} storeLinks={storeLinks}/></Modal>, document.body)}
   </>
 }
 
@@ -64,8 +66,8 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
   </div>
 }
 
-export function GameInfo({game, times, children, notes}: {
-  game: Title, times?: GameTimes, children?: ReactNode, notes?: ReactNode
+export function GameInfo({game, times, children, notes, storeLinks}: {
+  game: Title, times?: GameTimes, children?: ReactNode, notes?: ReactNode, storeLinks?: ReactNode
 }) {
   const [info, setInfo] = useState<Details>()
   const [attempt, setAttempt] = useState(0)
@@ -99,6 +101,7 @@ export function GameInfo({game, times, children, notes}: {
           <p>{[game.platform, genre, release].filter(Boolean).join('  ·  ')}</p>
         </div>
       </header>
+      {storeLinks}
       {children}
       {!info ? <Skeleton view="lines"/> :
         info.description ? <p className="game-description" dir="auto">{info.description}</p> :
@@ -111,9 +114,9 @@ export function GameInfo({game, times, children, notes}: {
       <footer>
         {info?.developer && <p>Developer <b>{info.developer}</b></p>}
         {info?.publisher && info.publisher !== info.developer && <p>Publisher <b>{info.publisher}</b></p>}
-        <a className="link" target="_blank" rel="noreferrer" href={info?.store || fallback}>
+        {!storeLinks && <a className="link" target="_blank" rel="noreferrer" href={info?.store || fallback}>
           {info?.store ? info.store.includes('playstation.com') ? 'PlayStation Store' : 'Steam' : 'Search store'} <ExternalLink size={14}/>
-        </a>
+        </a>}
       </footer>
       {notes}
     </div>

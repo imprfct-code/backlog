@@ -6,10 +6,11 @@ import { sameGame, wishKeys, type Wish } from '../wishlist.ts'
 import type { Database, Statement } from './database.ts'
 import { requireUser } from './auth.ts'
 
-const wishInput = z.object({
+export const wishInput = z.object({
   title: z.string().trim().min(1).max(256),
   cover: z.string().max(2048).refine(validCover),
   appId: z.int().positive().max(4_294_967_295).optional(),
+  psnId: z.string().regex(/^[\w-]{1,128}$/).optional(),
   platform: z.enum(platforms).optional(),
   genre: z.string().trim().max(100).optional(),
   release: z.string().trim().max(100).optional(),

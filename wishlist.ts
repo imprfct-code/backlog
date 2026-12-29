@@ -4,6 +4,7 @@ export type Wish = {
   title: string
   cover: string
   appId?: number
+  psnId?: string
   platform?: Platform
   genre?: string
   release?: string

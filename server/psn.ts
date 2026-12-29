@@ -10,6 +10,7 @@ import {
 } from 'psn-api'
 import { z } from 'zod'
 import type { Game, ImportedGame } from '../shared.ts'
+import { psnLanguages } from '../stores.ts'
 import { sameGame, type Wish } from '../wishlist.ts'
 
 const id = z.string().regex(/^[\w-]{1,128}$/)
@@ -35,6 +36,15 @@ const storeGame = z.object({
   id,
   name,
   storeDisplayClassification: z.enum(['FULL_GAME', 'GAME_BUNDLE', 'PREMIUM_EDITION']).optional(),
+  price: z.object({
+    basePrice: z.string(),
+    discountedPrice: z.string(),
+    discountText: z.string().nullish(),
+    isFree: z.boolean(),
+    isExclusive: z.boolean(),
+    isTiedToSubscription: z.boolean(),
+  }).optional().catch(undefined),
+  skus: z.array(z.object({type: z.string()})).catch([]),
   media: z.array(z.object({ role: z.string(), type: z.string(), url: cover.catch('') })).nullish(),
 })
 
@@ -47,18 +57,19 @@ export function storeCover(media: z.infer<typeof storeGame>['media']) {
   return url.href.length <= 2048 ? url.href : art.url
 }
 
-export async function psnProducts(searchTerm: string) {
+export async function psnProducts(searchTerm: string, country = 'US') {
+  const languageCode = psnLanguages[country]
   const url = new URL('https://web.np.playstation.com/api/graphql/v1/op')
   url.searchParams.set('operationName', 'getSearchResults')
   url.searchParams.set('variables', JSON.stringify({
-    countryCode: 'us', languageCode: 'en', nextCursor: '', pageOffset: 0, pageSize: 24, searchTerm,
+    countryCode: country.toLowerCase(), languageCode, nextCursor: '', pageOffset: 0, pageSize: 24, searchTerm,
   }))
   // PlayStation Store identifies its public search query by its persisted hash.
   url.searchParams.set('extensions', JSON.stringify({
     persistedQuery: { version: 1, sha256Hash: '4df6284f982e57bec70f23c77e2c219dc792eb19af7fb3d3a81767aa3f1958aa' },
   }))
   const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', 'X-PSN-Store-Locale-Override': 'en-US' },
+    headers: { 'Content-Type': 'application/json', 'X-PSN-Store-Locale-Override': languageCode + '-' + country },
     signal: AbortSignal.timeout(5000), redirect: 'error',
   })
   if (!response.ok) throw new Error()
@@ -73,7 +84,7 @@ export async function searchPsn(searchTerm: string) {
   const games: Wish[] = []
   for (const item of await psnProducts(searchTerm)) {
     const title = item.name.replace(/[®™]/g, '').trim()
-    const game: Wish = { title, cover: storeCover(item.media), platform: 'PSN' }
+    const game: Wish = { title, cover: storeCover(item.media), platform: 'PSN', psnId: item.id }
     if (!title || games.some(other => sameGame(other, game))) continue
     games.push(game)
     if (games.length === 10) break

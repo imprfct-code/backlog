@@ -13,6 +13,15 @@ const results = z.object({
 
 const storeItem = z.object({
   id: z.number(),
+  success: z.number().optional(),
+  is_free: z.boolean().optional(),
+  best_purchase_option: z.object({
+    formatted_final_price: z.string(),
+    formatted_original_price: z.string().optional(),
+    discount_pct: z.int().min(0).max(100).optional(),
+    hide_discount_pct_for_compliance: z.boolean().optional(),
+    price_cannot_be_displayed_as_discount: z.boolean().optional(),
+  }).optional().catch(undefined),
   assets: z.object({library_capsule: z.string().optional()}).optional(),
   release: z.object({
     is_coming_soon: z.boolean().optional(),
@@ -34,17 +43,22 @@ function releaseLabel(release: z.infer<typeof storeItem>['release']) {
   }
 }
 
-async function loadStoreDetails(games: Wish[]) {
+export async function steamItems(appIds: number[], country: string, assets = false) {
   const url = new URL('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/')
   url.searchParams.set('input_json', JSON.stringify({
-    ids: games.map(game => ({appid: game.appId})),
-    context: {country_code: 'US', language: 'english'},
-    data_request: {include_assets: true, include_release: true},
+    ids: appIds.map(appid => ({appid})),
+    context: {country_code: country, language: 'english'},
+    data_request: {include_assets: assets, include_release: true},
   }))
   const response = await fetch(url, {signal: AbortSignal.timeout(2500), redirect: 'error'})
-  if (!response.ok) return
+  if (!response.ok) throw new Error()
   const data = z.object({response: z.object({store_items: z.array(storeItem)})}).parse(await response.json())
-  for (const item of data.response.store_items) {
+  return data.response.store_items
+}
+
+async function loadStoreDetails(games: Wish[]) {
+  const items = await steamItems(games.flatMap(game => game.appId ?? []), 'US', true)
+  for (const item of items) {
     const game = games.find(game => game.appId === item.id)
     if (!game) continue
     const path = item.assets?.library_capsule
@@ -55,10 +69,10 @@ async function loadStoreDetails(games: Wish[]) {
   }
 }
 
-export async function steamProducts(term: string) {
+export async function steamProducts(term: string, country = 'US') {
   const url = new URL('https://store.steampowered.com/search/results/')
   // Steam's game-only filter excludes soundtracks, DLC and software.
-  url.search = new URLSearchParams({ term, category1: '998', json: '1', l: 'english', cc: 'us' }).toString()
+  url.search = new URLSearchParams({ term, category1: '998', json: '1', l: 'english', cc: country.toLowerCase() }).toString()
   const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' })
   if (!response.ok) throw new Error()
   const { items } = results.parse(await response.json())

@@ -6,6 +6,7 @@ import { X } from 'lucide-react'
 import { MobileMenu, MobileNav, TopBar, type Page } from './TopBar'
 import { useBackground } from './Background'
 import { useWishlist } from './useWishlist'
+import { useStoreRegions } from './useStoreRegions'
 import { useLists } from './useLists'
 import { useProgress } from './useProgress'
 import { useNavigation } from './navigation'
@@ -116,7 +117,9 @@ function App() {
   const [revision, setRevision] = useState(0)
   const [playingId, setPlayingId] = useState<string>()
   const [guide, setGuide] = useState(false)
-  const wishes = useWishlist(session && (session.user?.id ?? null), page === 'Wishlist' || dialog === 'add' || typeof dialog === 'object')
+  const owner = session && (session.user?.id ?? null)
+  const wishes = useWishlist(owner, page === 'Wishlist' || dialog === 'add' || typeof dialog === 'object')
+  const regions = useStoreRegions(owner, page === 'Wishlist' || (dialog === 'account' && !!user))
   const {times, tags, retryTimes} = useTimes(games, !!session && !publicId)
   const lists = useLists(games, times, tags, libraryQuery, !user)
 
@@ -395,7 +398,7 @@ function App() {
               <p role="alert">Could not load your wishlist.</p>
               <button className="link" onClick={wishes.retry}>Try again</button>
             </div> : wishes.loading ? <Skeleton view={page}/> :
-            <Wishlist games={allGames} hidden={hidden} wishlist={wishes.items} change={wishes.change} edit={open} acquire={async (wish, platform) => {
+            <Wishlist games={allGames} hidden={hidden} regions={regions} wishlist={wishes.items} change={wishes.change} edit={open} acquire={async (wish, platform) => {
               const entry = catalog.find(item => item.appId === wish.appId)
               await addGame(newGame(entry ?? wish, platform))
               setNotice(wish.title + ' moved to your library')
@@ -426,7 +429,7 @@ function App() {
         <Modal close={() => (confirmDismiss.current ?? close)()} key={typeof dialog === 'string' ? dialog : 'id' in dialog ? dialog.id : 'new'}>
           {dialog === 'menu' && <MobileMenu user={user} navigate={navigate} open={open} hasPlan={!!plan}/>}
           <Suspense fallback={<Skeleton/>}>
-            {dialog === 'account' && <AccountDialog games={allGames} onDisconnect={disconnect} user={user ?? null}
+            {dialog === 'account' && <AccountDialog games={allGames} onDisconnect={disconnect} user={user ?? null} regions={regions}
               quickStart={() => { navigate('Library'); libraryQuery.update({guide: '1'}) }}
               onAvatar={avatar => { if (user) setSession({user: {...user, avatar}}) }}
               openImport={() => open('import')} onChange={next => {

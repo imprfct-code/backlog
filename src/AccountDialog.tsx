@@ -5,10 +5,13 @@ import type { User } from '../shared'
 import { AvatarPicker } from './Avatar'
 import { api } from './api'
 import { Connection, sources, type ConnectionProps, type ImportSettings } from './Connections'
+import { StoreRegions } from './StoreRegions'
+import type { RegionControl } from './useStoreRegions'
 import './account.css'
 
 type AccountProps = ConnectionProps & {
   user: User | null
+  regions: RegionControl
   openImport: () => void
   quickStart: () => void
   onAvatar: (avatar: string | null) => void
@@ -50,7 +53,7 @@ function PasswordField({mode, current}: {mode: Mode, current?: boolean}) {
   )
 }
 
-export default function AccountDialog({ games, onDisconnect, user, openImport, quickStart, onAvatar, onChange }: AccountProps) {
+export default function AccountDialog({ games, onDisconnect, user, regions, openImport, quickStart, onAvatar, onChange }: AccountProps) {
   const [mode, setMode] = useState<Mode>(user ? 'profile' : 'login')
   const [username, setUsername] = useState(user?.username ?? '')
   const [name, setName] = useState(user?.name ?? '')
@@ -58,6 +61,7 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [settings, setSettings] = useState<ImportSettings>()
+  const [editingRegions, setEditingRegions] = useState(false)
   const profiles = settings?.profiles
   const [message, setMessage] = useState('')
   const profile = mode === 'profile'
@@ -104,6 +108,8 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
     return request('/api/account', deleting ? 'DELETE' : 'PATCH', body)
   }
 
+  if (editingRegions) return <StoreRegions control={regions} close={() => setEditingRegions(false)}/>
+
   return (
     <form key={mode} className="stack account-form" data-mode={mode} onSubmit={submit} aria-busy={busy}>
       <div className="row account-heading">
@@ -129,6 +135,10 @@ export default function AccountDialog({ games, onDisconnect, user, openImport, q
               onDisconnect(source, removed)
             }}/>
         ))}
+        <div className="row">
+          <strong>Wishlist</strong>
+          <button type="button" className="link push" disabled={busy} onClick={() => setEditingRegions(true)}>Store regions</button>
+        </div>
       </>}
       {!user && <p className="muted">Guest games stay on this device, separate from your account.</p>}
       {deleting && <p>This permanently deletes your account, games and notes. Enter your password to confirm.</p>}

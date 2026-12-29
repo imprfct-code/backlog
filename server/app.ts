@@ -3,6 +3,7 @@ import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
 import { registerBackground } from './background.ts'
 import { registerWishlist } from './wishlist.ts'
+import { registerPrices } from './prices.ts'
 import { registerGameInfo } from './gameInfo.ts'
 import { registerLibrary } from './library.ts'
 import { registerLists } from './lists.ts'
@@ -62,6 +63,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   const syncNext = registerLibrary(app, db, loadTimes)
   registerLists(app, db)
   registerWishlist(app, db)
+  registerPrices(app, db)
   registerBackground(app, db)
   registerProfileAvatar(app, db)
   registerPlan(app, db)

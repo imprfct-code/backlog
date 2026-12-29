@@ -1,6 +1,6 @@
 import { Skeleton } from './Skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BookmarkPlus, CalendarDays, LibraryBig, Plus, Search, X } from 'lucide-react'
+import { ArrowRight, BookmarkPlus, CalendarDays, Dices, Globe, LibraryBig, Plus, Search, X } from 'lucide-react'
 import { catalog } from '../catalog'
 import type { Game, Platform } from '../shared'
 import { upcoming } from '../upcoming'
@@ -9,7 +9,10 @@ import type { Source } from './Connections'
 import { PlatformSelect } from './Dropdown'
 import { matchesTitle } from './games'
 import { searchStore, StorePicker } from './StoreSearch'
-import { GameLink } from './GameInfo'
+import { GameInfo, GameLink } from './GameInfo'
+import { StoreRegions } from './StoreRegions'
+import type { RegionControl } from './useStoreRegions'
+import { storeLinks, usePrices } from './WishPrices'
 import { Cover, Modal } from './ui'
 import './wishlist.css'
 
@@ -17,6 +20,7 @@ type Props = {
   games: Game[]
   hidden: number[]
   wishlist: Wish[]
+  regions: RegionControl
   change: (wish: Wish, add: boolean) => Promise<void>
   acquire: (wish: Wish, platform: Platform) => Promise<void>
   edit: (game: Game) => void
@@ -74,12 +78,18 @@ function matchingGames(query: string, wishlist: Wish[], store: Source, matches: 
   return results
 }
 
-export default function Wishlist({games, hidden, wishlist, change, acquire, edit}: Props) {
+export default function Wishlist({games, hidden, wishlist, regions, change, acquire, edit}: Props) {
   const [text, setText] = useState('')
   const [store, setStore] = useState<Source>('Steam')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [moving, setMoving] = useState<{wish: Wish, platform?: Platform}>()
+  const [editingRegions, setEditingRegions] = useState(false)
+  const [picked, setPicked] = useState<Wish>()
+  const pricing = usePrices(wishlist, regions.settings)
+  const countries = pricing.regions
+  const regionLabel = countries && (countries.Steam === countries.PSN ? countries.Steam : countries.Steam + ' / ' + countries.PSN)
+  const regionTitle = countries ? 'Steam · ' + countries.Steam + '   PSN · ' + countries.PSN : 'Store regions'
   const input = useRef<HTMLInputElement>(null)
   const title = text.trim()
   const term = title.toLowerCase()
@@ -88,6 +98,11 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
   const owned = useMemo(() => lookup([...games.filter(game => !game.hidden), ...games.filter(game => game.hidden)]), [games])
   const results = term ? matchingGames(term, wishlist, store, result?.games ?? [], games).filter(item => !owned(item)?.hidden) : []
   const saved = useMemo(() => lookup(wishlist), [wishlist])
+  const playable = wishlist.filter(item => {
+    const prices = pricing.get(item)
+    if (!prices && !pricing.failed && !regions.failed) return false
+    return !owned(item) && !(prices?.upcoming ?? releaseDate(item.release))
+  })
   const suggest = (wish: Wish) => !owned(wish) && !saved(wish) && !hidden.includes(wish.appId ?? 0)
   const coming = term ? [] : upcoming.filter(item => (!item.release || releaseDate(item.release)) && suggest(item))
   const available = term ? [] : released.filter(suggest).slice(0, 6)
@@ -98,6 +113,17 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
   function clear() {
     setText('')
     input.current?.focus()
+  }
+
+  function pick() {
+    const choices = playable.filter(item => item !== picked)
+    setPicked(choices[Math.floor(Math.random() * choices.length)])
+  }
+
+  function startMove(wish: Wish) {
+    setPicked(undefined)
+    setError('')
+    setMoving({wish, platform: wish.platform})
   }
 
   async function run(action: () => Promise<void>) {
@@ -132,20 +158,26 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
     return <div className="wish-grid">
       {items.map(item => {
         const wish = saved(item)
+        const prices = wish && pricing.get(wish)
+        const links = storeLinks(prices)
         const inLibrary = owned(item)
-        const release = releaseDate(item.release)
+        const release = prices?.upcoming === false ? undefined : releaseDate(item.release)
         return <article className="wish" key={item.appId ?? item.title}>
-          <GameLink game={item} className="poster"><Cover game={item}/></GameLink>
+          <GameLink game={item} className="poster" storeLinks={links}><Cover game={item}/></GameLink>
           <div>
-            <h3 dir="auto"><GameLink game={item}>{item.title}</GameLink></h3>
+            <h3 dir="auto"><GameLink game={item} storeLinks={links}>{item.title}</GameLink></h3>
             {release ? <p className="wish-date muted">
               <CalendarDays size={14}/><span>{release}</span>
             </p> : (item.genre || item.platform) && <p className="muted">{item.genre || item.platform}</p>}
+            {links}
+            {prices && !links && !prices.failed && <p className="muted">No price available</p>}
+            {wish && !prices && !pricing.failed && !regions.failed &&
+              <div className="skeleton wish-loading" aria-label="Loading prices" aria-busy="true"><i/><i/></div>}
             <div className="wish-actions">
               {inLibrary ? <button className="wish-owned" aria-haspopup="dialog" aria-label={'Open ' + inLibrary.title + ' in library'}
                 onClick={() => edit(inLibrary)}><ArrowRight size={16}/>Open in library</button>
                 : wish ? <button disabled={busy} aria-label={'Move ' + item.title + ' to library'} aria-haspopup="dialog"
-                  onClick={() => {setError(''); setMoving({wish, platform: wish.platform})}}><LibraryBig size={16}/>Move to library</button>
+                  onClick={() => startMove(wish)}><LibraryBig size={16}/>Move to library</button>
                 : <button disabled={busy} aria-label={'Add ' + item.title + ' to wishlist'}
                   onClick={() => run(() => change(item, true))}><BookmarkPlus size={16}/>Add to wishlist</button>}
               {wish && <button className="icon-btn" disabled={busy} title="Remove from wishlist"
@@ -165,7 +197,7 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
         <h1 className="section-title">Wishlist <span>{wishlist.length}</span></h1>
         <div className="search">
           <Search size={17}/>
-          <input aria-label="Search games" placeholder="Find a game to wishlist" value={text} ref={input}
+          <input aria-label="Search games" placeholder="Find a game" value={text} ref={input}
             maxLength={100} enterKeyHint="search" onChange={event => setText(event.target.value)}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing) return
@@ -175,7 +207,20 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
           {text && <button aria-label="Clear search" onClick={clear}><X size={16}/></button>}
         </div>
         <StorePicker value={store} onChange={setStore}/>
+        <div className="wish-tools row push">
+          {!term && playable.length > 0 && <button className="btn" disabled={busy} onClick={pick}
+            aria-label="Pick a game from wishlist" title="Pick a game from wishlist" aria-haspopup="dialog">
+            <Dices size={17}/><span>Pick for me</span>
+          </button>}
+          <button className="tool" onClick={() => setEditingRegions(true)} title={regionTitle}
+            aria-label={'Store regions' + (countries ? ', ' + regionTitle : '')} aria-haspopup="dialog">
+            <Globe size={16}/>{regionLabel}
+          </button>
+        </div>
       </div>
+      {(regions.failed || pricing.failed) && <p className="muted" role="status">
+        Could not load all prices. <button className="link" onClick={regions.failed ? regions.retry : pricing.retry}>Try again</button>
+      </p>}
       {error && !moving && <p className="error" role="alert">{error}</p>}
       {term ? <section>
         <h2>Search results</h2>
@@ -196,6 +241,17 @@ export default function Wishlist({games, hidden, wishlist, change, acquire, edit
         {coming.length > 0 && <section><h2>Upcoming games</h2>{shelf(coming)}</section>}
         {available.length > 0 && <section><h2>Out now</h2>{shelf(available)}</section>}
       </>}
+      {editingRegions && <Modal close={() => setEditingRegions(false)}>
+        <StoreRegions control={regions} close={() => setEditingRegions(false)}/>
+      </Modal>}
+      {picked && <Modal close={() => setPicked(undefined)}>
+        <GameInfo key={picked.appId ?? picked.title} game={picked} storeLinks={storeLinks(pricing.get(picked))}>
+          <div className="row">
+            {playable.length > 1 && <button className="btn" onClick={pick}><Dices size={16}/>Pick again</button>}
+            <button className="btn primary" onClick={() => startMove(picked)}><LibraryBig size={16}/>Move to library</button>
+          </div>
+        </GameInfo>
+      </Modal>}
       {moving && <Modal close={cancelMove}>
         <div className="stack wish-move" aria-busy={busy}>
           <div className="row">
