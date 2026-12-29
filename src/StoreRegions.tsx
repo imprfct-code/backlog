@@ -44,7 +44,7 @@ export function StoreRegions({control, close}: {control: RegionControl, close: (
         {sources.map(store => <div key={store} className="field">
           <span className="row"><PlatformIcon platform={store}/>{store}</span>
           <Dropdown label={store + ' region'} disabled={busy} value={regions[store]}
-            options={[{ value: '', label: 'Automatic · ' + countryName(defaults[store]) }, ...options[store]]}
+            options={[{ value: '', label: 'Automatic (' + countryName(defaults[store]) + ')' }, ...options[store]]}
             onChange={value => setDraft({ ...regions, [store]: value })}/>
         </div>)}
         {error && <p className="error" role="alert">Could not save store regions. Try again.</p>}

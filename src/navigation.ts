@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { catalog } from '../catalog'
-import type { Game, GameInput, PlayPlan } from '../shared'
+import type { Game, PlayPlan } from '../shared'
 import type { Page } from './TopBar'
-import { newGame } from './games'
 
 const routes: Record<Page, string> = {
   Discover: '/discover',
@@ -23,7 +21,7 @@ export type LibraryQuery = {
 }
 
 const panels = ['menu', 'account', 'import', 'playstation', 'random', 'time', 'plan', 'add', 'hidden', 'cleanup', 'samples'] as const
-type Dialog = typeof panels[number] | Game | {entry: GameInput}
+type Dialog = typeof panels[number] | Game | {appId: number}
 
 function readDialog(url: URL, games: Game[], plan: PlayPlan | null): Dialog | undefined {
   const panel = panels.find(name => name === url.searchParams.get('panel'))
@@ -31,10 +29,7 @@ function readDialog(url: URL, games: Game[], plan: PlayPlan | null): Dialog | un
   const gameId = url.searchParams.get('game')
   if (gameId) return games.find(game => game.id === gameId)
   const appId = url.searchParams.get('app')
-  if (appId) {
-    const entry = catalog.find(game => String(game.appId) === appId)
-    if (entry) return {entry: newGame(entry)}
-  }
+  if (appId && /^[1-9]\d{0,9}$/.test(appId)) return {appId: Number(appId)}
 }
 
 function removeDialog(url: URL) {
@@ -96,7 +91,7 @@ export function useNavigation(games: Game[], plan: PlayPlan | null, username?: s
     } else {
       if (typeof next === 'string') target.searchParams.set('panel', next)
       else if ('id' in next) target.searchParams.set('game', next.id)
-      else target.searchParams.set('app', String(catalog.find(item => item.cover === next.entry.cover)?.appId))
+      else target.searchParams.set('app', String(next.appId))
       if (history.state?.overlay) history.replaceState({overlay: true}, '', target)
       else history.pushState({overlay: true}, '', target)
     }

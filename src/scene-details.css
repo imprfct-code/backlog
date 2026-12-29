@@ -13,9 +13,6 @@
   top: 50%;
   translate: -50% -50%;
 }
-@media (max-width: 560px) {
-  .sky[data-library=true] .scene-art { left: 80%; translate: -80% -50%; }
-}
 .sky[data-scene=false] .scene-effects { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .scene-effects { display: none; }
@@ -90,6 +87,8 @@
 .landscape[data-scene-id=aurora] { --scene-x: 65%; --scene-y: 15%; }
 .landscape[data-scene-id=lanterns] { --scene-x: 73%; --scene-y: 33%; }
 .landscape[data-scene-id=orbit] { --scene-x: 59%; --scene-y: 42%; }
+.landscape[data-scene-id=hela] { --scene-x: 78%; --scene-y: 54%; }
+.landscape[data-scene-id=stray] { --scene-x: 80%; --scene-y: 55%; }
 .sky .landscape[data-scene-id] .scenery {
   inset: 0;
   width: 100%;

@@ -27,8 +27,21 @@ export type GameTimes = {
   complete: number | null
 }
 
+export type GameStats = {
+  reviews?: number
+  positive?: number
+  appId?: number
+  igdb?: number
+  acclaim?: number
+  studio?: string
+  coldStart?: boolean
+  neighbors?: [appId: number, next: number, similarity: number][]
+}
+
 export type GameInfo = {
   cover?: string
+  tags?: string[]
+  stats?: GameStats
   description?: string
   release?: string
   developer?: string
@@ -43,10 +56,12 @@ export type GameInfo = {
 export type CatalogGame = {
   appId: number
   title: string
-  hours: number
+  hours: number | null
   genre: string
   cover: string
 }
+
+export type DiscoveryGame = CatalogGame & { tags: string[], stats?: GameStats, release?: string }
 
 type Progress = {
   earned?: number

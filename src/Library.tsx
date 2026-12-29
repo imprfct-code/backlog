@@ -1,23 +1,25 @@
 import { Skeleton } from './Skeleton'
-import { Menu } from '@base-ui/react/menu'
 import * as motion from 'motion/react-m'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
-  Archive, ArrowLeft, BrushCleaning, Check, CloudDownload, Columns3, Ellipsis, Heart, Layers, LayoutGrid, List, ListPlus,
-  NotebookPen, Plus, RefreshCw, Search, SlidersHorizontal, SquareCheck, Star, Trophy, X,
+  Archive, ArrowLeft, BrushCleaning, Check, ChevronDown, CloudDownload, Columns3, Layers, LayoutGrid, List, ListPlus,
+  NotebookPen, RefreshCw, Search, SlidersHorizontal, SquareCheck, Star, Trophy, X,
 } from 'lucide-react'
 import { platforms, statuses, type Game, type GameTimes, type Status } from '../shared'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
 import type { LibraryQuery } from './navigation'
-import { ActiveMark, Cover, FavoriteHeart, GameStatus, Modal, PlatformIcon, tiltCover } from './ui'
-import { Shelves } from './Shelves'
+import { ActiveMark, FavoriteHeart, GameStatus, Modal, MoreButton, PlatformIcon } from './ui'
+import { ActionMenu } from './ActionMenu'
+import { PixelIcon } from './PixelIcon'
+import { GameSlot, navigateShelf, Shelves } from './Shelves'
 import { Board } from './Board'
 import { ListBar } from './ListBar'
 import { listDataNotice, matchesTag, tagOptions } from './listGames'
 import type { Lists } from './useLists'
 import type { useProgress } from './useProgress'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
+import { useRecommendations } from './Recommendations'
 import './library.css'
 
 type Choice = Status | 'auto'
@@ -41,6 +43,7 @@ type Props = {
 
 const sortOptions = [
   {value: '', label: 'Recently added'},
+  {value: 'recommended', label: 'Recommended'},
   {value: 'title', label: 'Title A to Z'},
   {value: 'playtime', label: 'Most played'},
   {value: 'shortest', label: 'Shortest story'},
@@ -62,6 +65,7 @@ const timeOptions = [
 
 export default function Library({ query, games, featured, lists, times, add, edit, hide, hiddenCount, showHidden, cleanUp, toggleFavorite, setStatuses, importGames, progress }: Props) {
   const {params, update, browse} = query
+  const {personalized, canRank, byRecommendation} = useRecommendations()
   const home = query.shelves && !!games.length
   const active = lists.active
   const source = active?.games ?? games
@@ -70,7 +74,8 @@ export default function Library({ query, games, featured, lists, times, add, edi
   const platform = platforms.find(name => name.toLowerCase() === params.get('platform')?.toLowerCase()) ?? ''
   const genre = params.get('genre') ?? ''
   const left = timeOptions.find(option => option.value === params.get('left'))?.value ?? ''
-  const orders = active && !active.list.rules ? listSortOptions : sortOptions
+  const options = active && !active.list.rules ? listSortOptions : sortOptions
+  const orders = personalized ? options : options.filter(option => option.value !== 'recommended')
   const order = orders.find(option => option.value === params.get('sort')) ?? orders[0]
   const search = params.get('q') ?? ''
   const board = params.get('view') === 'board'
@@ -118,6 +123,7 @@ export default function Library({ query, games, featured, lists, times, add, edi
   }))
   const storyTime = (game: Game) => game.status === 'Continuous' ? undefined : gameEstimate(game, times[game.title])?.minutes
   if (order.value === 'recent') visible.sort((a,b) => b.createdAt - a.createdAt)
+  if (order.value === 'recommended') visible.sort(byRecommendation)
   if (order.value === 'title') visible.sort((a,b) => a.title.localeCompare(b.title))
   if (order.value === 'playtime') visible.sort((a,b) => b.minutes - a.minutes)
   if (order.value === 'shortest') visible.sort((a,b) => (storyTime(a) ?? Infinity) - (storyTime(b) ?? Infinity))
@@ -201,8 +207,7 @@ export default function Library({ query, games, featured, lists, times, add, edi
       <motion.article layout="position" layoutDependency={index} key={game.id} className="game" data-selected={selected}>
         <button className="game-open" aria-label={(selection ? 'Select ' : 'Open ') + game.title}
           aria-pressed={selected} onClick={() => choose(game)}>
-          <span className="poster" onPointerMove={board ? undefined : tiltCover}>
-            <Cover game={game}/>
+          <GameSlot game={game} board={board}>
             {!board && !selection && (!!game.total || game.notes || game.review) && <span className="game-badges">
               {!!game.total && <span title={game.platform === 'PSN' ? 'Trophies' : 'Achievements'}>
                 <Trophy size={14}/>{game.earned ?? 0}/{game.total}
@@ -210,7 +215,7 @@ export default function Library({ query, games, featured, lists, times, add, edi
               {game.notes && <NotebookPen size={15} aria-label="Has notes"/>}
               {game.review && <span><Star size={14}/>{game.review.rating}</span>}
             </span>}
-          </span>
+          </GameSlot>
           <span className="title-line">
             <span className="game-title" title={game.title}>{game.title}</span>
             <span className="platform" title={game.platform}><PlatformIcon platform={game.platform}/></span>
@@ -238,40 +243,46 @@ export default function Library({ query, games, featured, lists, times, add, edi
     )
   }
 
-  const cleanupButton = cleanUp && <button className="tool cleanup" onClick={cleanUp} aria-haspopup="dialog">
-    <BrushCleaning size={17}/>Clean up
-  </button>
-  const addButton = <button className="btn primary library-add" aria-label="Add game" onClick={add}><Plus size={17}/>Add game</button>
+  const activeFilters = [platform, genre, left, favorites].filter(Boolean).length
+  const rules = (activeFilters || search.trim() || scope !== 'All') ? {
+    title: search.trim() || undefined, tag: genre || undefined, platform: platform || undefined,
+    status: scope === 'All' ? undefined : scope, favorites: favorites || undefined, hoursLeft: Number(left) || undefined,
+  } : undefined
+  const syncing = progress?.busy ? <RefreshCw size={16} className="syncing"/> : undefined
+  const actions = <ActionMenu ref={menuButton} label={home ? 'Library actions' : 'View & manage'} className={home ? '' : 'btn'} items={[
+    !home && {label: board ? 'Cover view' : 'Board view', icon: board ? <LayoutGrid size={16}/> : <Columns3 size={16}/>,
+      onClick: () => update({view: board ? 'covers' : 'board'})},
+    {label: 'Lists', icon: <Layers size={16}/>, onClick: () => lists.open(lists.views.length ? {type: 'browse'} : {type: 'edit'})},
+    !home && rules && !active && {label: 'Save as list', icon: <ListPlus size={16}/>,
+      onClick: () => lists.open({type: 'edit', rules, ids: visible.map(game => game.id)})},
+    !home && {label: selection ? 'Cancel selection' : 'Select games', icon: <SquareCheck size={16}/>,
+      disabled: !selection && (!visible.length || busy), onClick: selection ? cancelSelection : () => setSelection(new Set())},
+    {label: 'Import games', icon: <CloudDownload size={16}/>, onClick: importGames},
+    progress && {label: progress.busy ? 'Syncing…' : 'Sync progress', icon: <RefreshCw size={16}/>,
+      disabled: progress.busy, onClick: progress.sync},
+    cleanUp && {label: 'Clean up', icon: <BrushCleaning size={16}/>, onClick: cleanUp},
+    !!hiddenCount && {label: 'Archive (' + hiddenCount + ')', ariaLabel: 'Archive', icon: <Archive size={16}/>, onClick: showHidden},
+  ]}>
+    {home ? syncing : <>View &amp; manage{syncing ?? <ChevronDown size={15}/>}</>}
+  </ActionMenu>
+
+  const dataNotice = listDataNotice(active?.list.rules, lists.library)
+  const needsMetadata = home || genre || left || ['recommended', 'shortest', 'remaining'].includes(params.get('sort') ?? '')
+  if (dataNotice === null || (needsMetadata && lists.library.times === undefined)) return <Skeleton view="Library"/>
 
   if (home) return <section className="collection home-shelves">
     <Shelves games={games} featured={featured} edit={edit}>
       <div className="shelf-actions">
-        <button className="tool" aria-label="Search games" title="Search games (/)" aria-keyshortcuts="/ Meta+k Control+k"
-          onClick={findGame}><Search size={18}/><span>Search library</span></button>
-        <button className="tool" onClick={browse}><LayoutGrid size={16}/>All games</button>
-        {addButton}
+        <button className="btn primary browse-games" onClick={browse}><PixelIcon name="library"/>All games</button>
+        <button className="btn library-add" onClick={add}><PixelIcon name="plus" size={14}/>Add game</button>
+        <button className="icon-btn" aria-label="Search games" title="Search games (/)" aria-keyshortcuts="/ Meta+k Control+k"
+          onClick={findGame}><Search size={18}/></button>
+        {actions}
       </div>
     </Shelves>
-    <footer className="shelf-tools">
-      <button className="tool" onClick={() => lists.open(lists.views.length ? {type: 'browse'} : {type: 'edit'})}>
-        <Layers size={16}/>Lists
-      </button>
-      <button className="tool" onClick={importGames}><CloudDownload size={16}/>Import games</button>
-      {progress && <button className="tool" disabled={progress.busy} onClick={progress.sync}>
-        <RefreshCw size={16} className={progress.busy ? 'syncing' : ''}/>{progress.busy ? 'Syncing…' : 'Sync progress'}
-      </button>}
-      {cleanupButton}
-      {!!hiddenCount && <button className="tool" onClick={showHidden}><Archive size={16}/>Archive</button>}
-    </footer>
   </section>
 
   const items = visible.slice(0, shown)
-  const activeFilters = [platform, genre, left].filter(Boolean).length
-  const dataNotice = listDataNotice(active?.list.rules, lists.library)
-  const rules = (activeFilters || favorites || search.trim() || scope !== 'All') ? {
-    title: search.trim() || undefined, tag: genre || undefined, platform: platform || undefined,
-    status: scope === 'All' ? undefined : scope, favorites: favorites || undefined, hoursLeft: Number(left) || undefined,
-  } : undefined
   return (
     <section className="collection">
       <div className="library-controls">
@@ -279,7 +290,7 @@ export default function Library({ query, games, featured, lists, times, add, edi
           {!!games.length && <button className="icon-btn home-link" aria-label="Back to shelves" title="Back to shelves" onClick={query.home}>
             <ArrowLeft size={20}/>
           </button>}
-          <h2>Library <span aria-live="polite">{visible.length}</span></h2>
+          <h1 className="section-title">Library <span aria-live="polite">{visible.length}</span></h1>
           <form className="search library-search" role="search" onSubmit={event => {
             event.preventDefault()
             searchField.current?.blur()
@@ -293,40 +304,10 @@ export default function Library({ query, games, featured, lists, times, add, edi
               <X size={16}/></button> : <kbd>{navigator.userAgent.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>}
           </form>
           <div className="library-actions">
-            {cleanupButton}
-            {addButton}
-            <Menu.Root modal={false}>
-              <Menu.Trigger ref={menuButton} className="tool more-actions" aria-label="Library actions" title="Library actions">
-                {progress?.busy ? <RefreshCw size={18} className="syncing"/> : <Ellipsis size={21}/>}
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner className="library-menu-position" align="end" sideOffset={6} collisionPadding={10}>
-                  <Menu.Popup className="library-menu dropdown-menu">
-                    <Menu.Item onClick={() => lists.open(lists.views.length ? {type: 'browse'} : {type: 'edit'})}>
-                      <Layers size={16}/>Lists
-                    </Menu.Item>
-                    {rules && !active && <Menu.Item onClick={() => lists.open({type: 'edit', rules, ids: visible.map(game => game.id)})}>
-                      <ListPlus size={16}/>Save as list
-                    </Menu.Item>}
-                    <Menu.Item disabled={!selection && (!visible.length || busy)}
-                      onClick={selection ? cancelSelection : () => setSelection(new Set())}>
-                      <SquareCheck size={16}/>{selection ? 'Cancel selection' : 'Select games'}
-                    </Menu.Item>
-                    <Menu.Item onClick={() => update({view: board ? 'covers' : 'board'})}>
-                      {board ? <><LayoutGrid size={16}/>Cover view</> : <><Columns3 size={16}/>Board view</>}
-                    </Menu.Item>
-                    <Menu.Separator/>
-                    <Menu.Item onClick={importGames}><CloudDownload size={16}/>Import games</Menu.Item>
-                    {progress && <Menu.Item disabled={progress.busy} onClick={progress.sync}>
-                      <RefreshCw size={16}/>{progress.busy ? 'Syncing…' : 'Sync progress'}
-                    </Menu.Item>}
-                    {!!hiddenCount && <Menu.Item onClick={showHidden}>
-                      <Archive size={16}/>Archive <small className="push">{hiddenCount}</small>
-                    </Menu.Item>}
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
+            {actions}
+            {(!!games.length || !!hiddenCount) && <button className="btn primary library-add" onClick={add}>
+              <PixelIcon name="plus" size={14}/>Add game
+            </button>}
           </div>
         </div>
         <ListBar lists={lists}/>
@@ -340,10 +321,6 @@ export default function Library({ query, games, featured, lists, times, add, edi
               </button>
             )}
           </div>
-          <button className="tool favorites" aria-label="Favorites" title="Favorites" aria-pressed={favorites}
-            onClick={() => update({favorites: favorites ? '' : '1'})}>
-            <Heart size={16} fill={favorites ? 'currentColor' : 'none'}/><span>Favorites</span>
-          </button>
           <button className="tool filters" aria-label="Sort and filter" title="Sort and filter" aria-haspopup="dialog"
             data-active={!!(activeFilters || order.value)} onClick={() => setFilters(true)}>
             <SlidersHorizontal size={16}/><span>Sort & filter</span>{activeFilters || null}
@@ -368,8 +345,12 @@ export default function Library({ query, games, featured, lists, times, add, edi
             <div className="field">Time left
               <Dropdown label="Time left" value={left} options={timeOptions} onChange={left => update({left})}/>
             </div>
+            <label className="row favorites">
+              <input type="checkbox" checked={favorites} onChange={event => update({favorites: event.target.checked ? '1' : ''})}/>
+              Favorites only
+            </label>
             <div className="row">
-              <button className="link" disabled={!activeFilters && !order.value} onClick={() => update({platform: '', genre: '', left: '', sort: ''})}>
+              <button className="link" disabled={!activeFilters && !order.value} onClick={() => update({platform: '', genre: '', left: '', favorites: '', sort: ''})}>
                 Reset
               </button>
               <button className="btn primary push" onClick={() => setFilters(false)}>
@@ -398,7 +379,9 @@ export default function Library({ query, games, featured, lists, times, add, edi
         </div>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {dataNotice === null ? <Skeleton view="lines"/> : dataNotice && <p className="muted list-notice" role="status">{dataNotice}</p>}
+      {dataNotice && <p className="muted list-notice" role="status">{dataNotice}</p>}
+      {order.value === 'recommended' && visible.length > 0 && !visible.some(canRank) &&
+        <p className="muted list-notice" role="status">No recommendations among these games yet.</p>}
       {!visible.length && !dataNotice && (
         <div className="empty stack">
           {active && !source.length ? <>
@@ -411,15 +394,15 @@ export default function Library({ query, games, featured, lists, times, add, edi
           }}>Clear filters</button></> :
             hiddenCount ? <><h3>All your games are archived</h3>
               <button className="link" onClick={showHidden}>Open archive</button></> :
-            <><h3>Your library is empty</h3><p>Import your games from Steam or PlayStation, or add one to start.</p>
-              <button className="btn primary" onClick={add}><Plus size={16}/>Add your first game</button></>}
+            <><h3>Your library is empty</h3>
+              <button className="btn primary" onClick={add}><PixelIcon name="plus"/>Add your first game</button></>}
         </div>
       )}
       {items.length > 0 && (board ?
         <Board games={visible} scope={scope} renderGame={renderGame} selecting={!!selection} change={change}/> :
-        <div className={covers ? 'shelf' : 'shelf library-list'}>{items.map(renderGame)}</div>)}
+        <div className={covers ? 'shelf' : 'shelf library-list'} onKeyDown={navigateShelf}>{items.map(renderGame)}</div>)}
       {!board && visible.length > shown &&
-        <button className="btn more" onClick={() => setShown(shown + 120)}>Show more games</button>}
+        <MoreButton onClick={() => setShown(shown + 120)}/>}
     </section>
   )
 }

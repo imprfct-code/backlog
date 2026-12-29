@@ -1,12 +1,34 @@
 .tiers {
   container: tiers / inline-size;
-  --tier-height: 87px;
-  --tier-padding: 7px;
+  --tier-height: 94px;
+  --tier-padding: 8px;
   min-width: 0;
 }
-.tier-top { margin-block: 6px 14px; flex-wrap: wrap; }
-.tier-top > :first-child { margin-right: auto; }
-.tier-top [role=status] { min-width: 15ch; font-variant-numeric: tabular-nums; }
+.tier-top { margin-block: 6px 16px; }
+.tier-summary, .tier-access { display: flex; align-items: center; }
+.tier-summary { margin-right: auto; gap: 14px; font-variant-numeric: tabular-nums; }
+.tier-summary strong, .tier-pool h3, .tier-duels h2, .tier-custom h2,
+.tier-rank .tier-label[data-long=false], .tier-choices[data-compact=true] .tier-label {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.tier-summary strong { color: var(--ink); font-size: 30px; vertical-align: -2px; }
+.tier-meter {
+  width: min(17cqw, 180px);
+  height: 12px;
+  padding: 2px;
+  background: var(--deep);
+  outline: 1px solid var(--rim);
+}
+.tier-meter span {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--gold) 0 10px, transparent 10px 12px);
+}
+.tier-access { gap: 5px; }
+.tier-notice { margin-block: -6px 12px; }
 .tier-action {
   display: inline-flex;
   gap: 6px;
@@ -23,39 +45,37 @@
   gap: 20px;
   align-items: start;
 }
-.tier-board, .tier-pool {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.tier-board { overflow: hidden; margin-bottom: 6px; }
+.tier-board { overflow: hidden; margin-bottom: 10px; }
 .tier-rank {
   transition: background-color .15s;
   display: grid;
   grid-template-columns: var(--tier-height) minmax(0, 1fr);
   min-height: var(--tier-height);
+  background: var(--deep);
 }
 .tier-board:has(.tier-label[data-long=true]) .tier-rank { grid-template-columns: min(28%, 124px) minmax(0, 1fr); }
-.tier-rank + .tier-rank { border-top: 1px solid var(--line); }
-.tier-rank:nth-child(6n+1), .tier-choices > :nth-child(6n+1) { --tier-color: #e79494; }
+.tier-rank + .tier-rank { border-top: 2px solid var(--line); }
+.tier-rank:nth-child(6n+1), .tier-choices > :nth-child(6n+1) { --tier-color: var(--rose); }
 .tier-rank:nth-child(6n+2), .tier-choices > :nth-child(6n+2) { --tier-color: #e6b084; }
-.tier-rank:nth-child(6n+3), .tier-choices > :nth-child(6n+3) { --tier-color: #dcca83; }
+.tier-rank:nth-child(6n+3), .tier-choices > :nth-child(6n+3) { --tier-color: var(--gold); }
 .tier-rank:nth-child(6n+4), .tier-choices > :nth-child(6n+4) { --tier-color: #91c6a1; }
 .tier-rank:nth-child(6n+5), .tier-choices > :nth-child(6n+5) { --tier-color: #8eb9cd; }
 .tier-rank:nth-child(6n), .tier-choices > :nth-child(6n) { --tier-color: #b1a1d3; }
 .tier-label {
   position: relative;
   padding: 7px;
-  color: #261a1d;
-  background: var(--tier-color);
-  font-size: 25px;
+  background: color-mix(in srgb, var(--tier-color) 14%, var(--deep));
+  color: var(--tier-color);
+  text-shadow: 0 3px var(--deep);
+  box-shadow: inset 4px 0 var(--tier-color), inset 0 2px #ffffff0d, inset 0 -3px #0003;
+  font-size: 52px;
   font-weight: 650;
   transition: filter .15s, transform .15s;
   overflow-wrap: anywhere;
 }
-.tier-label[data-long=true] { font-size: 13px; }
+.tier-label[data-long=true] { font-size: 13px; text-shadow: none; }
 .tier-label > svg { position: absolute; top: 6px; right: 6px; opacity: 0; }
-button.tier-label:hover { filter: brightness(1.08); }
+button.tier-label:is(:hover, :focus-visible) { filter: brightness(1.22); outline-offset: -4px; }
 .tier-label:is(:hover, :focus-visible) > svg { opacity: .7; }
 .tier-name { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .tier-name button.tier-label:disabled { display: none; }
@@ -79,9 +99,9 @@ button.tier-label:hover { filter: brightness(1.08); }
   display: flex;
   align-items: center;
   padding: 3px;
-  background: var(--panel);
-  border-radius: 6px;
-  color: var(--rose);
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  color: var(--gold);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.25;
@@ -95,11 +115,11 @@ button.tier-label:hover { filter: brightness(1.08); }
   flex-wrap: wrap;
   align-content: start;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   padding: var(--tier-padding);
 }
-.tiers [data-over=true] { background-color: color-mix(in srgb, var(--tier-color, var(--rose)) 12%, var(--panel)); }
-.tier-pool[data-over=true] { box-shadow: inset 0 0 0 2px var(--rose); }
+.tiers [data-over=true] { background-color: color-mix(in srgb, var(--tier-color, var(--gold)) 12%, var(--panel)); }
+.tier-pool[data-over=true] { outline: 2px solid var(--gold); }
 .tiers[data-dragging=true] { cursor: grabbing; user-select: none; overflow-anchor: none; }
 .tiers[data-dragging=true] :is(.tier-tools, .tier-label, .tier-game) { pointer-events: none; }
 .tier-game {
@@ -108,12 +128,45 @@ button.tier-label:hover { filter: brightness(1.08); }
   flex: none;
   min-width: 0;
   aspect-ratio: 2 / 3;
-  border-radius: 3px;
   position: relative;
   cursor: grab;
 }
-.tier-slots .tier-game { height: calc(var(--tier-height) - 2 * var(--tier-padding) - 1px); }
-button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
+.tier-slots .tier-game { height: calc(var(--tier-height) - 2 * var(--tier-padding) - 2px); }
+.tier-cover, .tier-duel-cards .poster {
+  display: block;
+  background: var(--deep);
+  border-radius: 0;
+  box-shadow: 0 0 0 1px var(--rim), 0 3px 0 var(--deep);
+}
+.tier-cover { position: absolute; inset: 0; }
+.tier-cover > img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.tier-cover .placeholder { opacity: 0; padding: 0; overflow: hidden; }
+.tier-cover:has(.placeholder)::before {
+  content: attr(data-mark);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--tier-color, var(--ink));
+  font: 400 24px/1 var(--display);
+  letter-spacing: 0;
+  box-shadow: inset 0 3px #ffffff12, inset 0 -4px #0003;
+}
+button.tier-game:is(:hover, :focus-visible), .tier-duel-cards button:is(:hover, :focus-visible) {
+  outline: none;
+  z-index: 1;
+}
+button.tier-game:is(:hover, :focus-visible)::after, .tier-duel-cards button:is(:hover, :focus-visible) .poster::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 3px solid var(--gold);
+  pointer-events: none;
+  mask: linear-gradient(90deg, #000 10px, transparent 10px calc(100% - 10px), #000 0),
+    linear-gradient(#000 10px, transparent 10px calc(100% - 10px), #000 0);
+  mask-composite: intersect;
+}
 .tier-scroll:focus-visible { background: #ffffff08; }
 .tier-game:active { cursor: grabbing; }
 .tiers button.tier-game { user-select: none; -webkit-touch-callout: none; -webkit-user-select: none; }
@@ -138,31 +191,6 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
 @media (prefers-reduced-motion: no-preference) {
   .tier-ghost:has(.tier-game) { transition: scale .14s ease-out; }
 }
-.tier-game > :is(img, .placeholder) {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  object-fit: cover;
-  pointer-events: none;
-}
-.tier-game .placeholder {
-  padding: 4px;
-  overflow: hidden;
-  align-content: center;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.2;
-}
-.tier-game .placeholder svg { display: none; }
-.tier-game .placeholder span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-}
 .tier-pool {
   grid-template-columns: minmax(0, 1fr);
   position: sticky;
@@ -170,18 +198,18 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   gap: 12px;
-  height: calc(6 * var(--tier-height) + 2px);
+  height: calc(6 * var(--tier-height) + 4px);
   max-height: max(260px, 100dvh - var(--mobile-nav-height, 0px) - 32px);
   padding: 12px 16px 16px;
 }
 .tier-pool > .row:first-child { flex-wrap: wrap; row-gap: 0; min-height: 32px; }
-.tier-pool h3 { font-size: 18px; }
-.tier-find, .tier-hint { display: none; }
+.tier-pool h3 { font-size: 28px; }
+.tier-find { display: none; }
 .tier-pool-title { display: flex; gap: 7px; align-items: center; position: relative; }
 .tier-pool-title button { display: none; }
 .tier-pool .tier-action { margin-left: auto; color: var(--ink); }
 .tier-pool .tier-action:not(:last-child) { gap: .25em; }
-.tier-pool .tier-action:hover { color: var(--rose); }
+.tier-pool .tier-action:hover { color: var(--gold); }
 .tier-tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 128px;
@@ -190,40 +218,85 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
 .tier-tools .search { width: 100%; height: 40px; }
 .tier-tools input::-webkit-search-cancel-button { display: none; }
 .tier-tools .dropdown { gap: 5px; padding-inline: 9px; }
-.tier-scroll { overflow-y: auto; padding: 3px; margin: -3px; scrollbar-width: thin; }
+.tier-scroll { overflow-y: auto; padding: 5px; margin: -5px; }
 .tier-games {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
   gap: 8px;
   align-items: center;
 }
-.tier-scroll .btn { margin-top: 14px; }
 .tier-scroll p { padding-top: 20px; text-align: center; }
 .tier-move { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tier-duels { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 700px) {
+  dialog[open]:has(.tier-duels) { width: min(540px, 100% - 32px); }
+}
+.tier-duels h2, .tier-custom h2 { font-size: 36px; }
+.tier-duels > .row { gap: 18px; border-top: 2px solid var(--line); padding-top: 12px; }
+.tier-duels .tier-action { min-width: 44px; min-height: 44px; }
+.tier-duel-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 8px;
+}
+.tier-duel-cards > span {
+  grid-area: 1 / 2;
+  align-self: center;
+  margin-bottom: 36px;
+  color: var(--gold);
+  font: 400 clamp(28px, 6vw, 40px)/1 var(--display);
+  text-shadow: 0 3px var(--deep);
+}
+.tier-duel-cards button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 14px;
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.tier-duel-cards .poster { width: min(100%, 30dvh); overflow: visible; }
+.tier-duel-cards kbd { margin-inline-end: 7px; padding-inline: 4px; border: 1px solid var(--rim); }
+.tier-duel-cards .placeholder { background: var(--surface); }
+.tier-duel-cards .placeholder svg { color: var(--muted); }
+.tier-duel-cards .placeholder span { display: none; }
+.tier-duel-cards button:is(:hover, :focus-visible) { color: var(--gold); }
+.tier-duel-changes { max-height: 40dvh; overflow-y: auto; }
+.tier-duel-changes .row { padding-block: 9px; font-size: 13px; overflow-wrap: anywhere; }
+.tier-duel-changes .row + .row { border-top: 1px solid var(--line); }
+.tier-duel-changes bdi { flex: 1; }
+.tier-duel-changes :is(span, strong) { max-width: 24%; }
+.tier-duel-changes span { color: var(--muted); }
+.tier-duel-changes strong { color: var(--gold); }
 .tier-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
-.tier-choices .tier-label { border-radius: 5px; font-size: 16px; min-height: 44px; }
+.tier-choices .tier-label { font-size: 16px; min-height: 44px; }
+.tier-choices[data-compact=true] .tier-label { font-size: 28px; }
 .tier-choices:has([data-long=true]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tier-choices [aria-pressed=true] { transform: translateY(-4px); }
+.tier-choices [aria-pressed=true] {
+  background: var(--tier-color);
+  color: var(--deep);
+  text-shadow: none;
+  transform: translateY(-3px);
+}
 @container tiers (max-width: 715px) {
-  .tier-top { gap: 3px 12px; margin: 0 0 10px; }
+  .tier-top { margin: 0 0 12px; }
+  .tier-rank .tier-label[data-long=false] { font-size: 36px; }
   .tier-layout .tier-pool { padding-top: 3px; }
-  .tier-pool-title button { display: grid; place-items: center; height: 44px; color: var(--rose); }
+  .tier-pool-title button { display: grid; place-items: center; height: 44px; color: var(--gold); }
   .tier-find { display: inline-flex; height: 44px; width: 40px; margin-left: auto; }
-  .tier-find[aria-expanded=true] { color: var(--rose); }
+  .tier-find[aria-expanded=true] { color: var(--gold); }
   .tier-pool .tier-action { margin-left: 0; }
   .tier-tools[data-open=false] { display: none; }
-  .tier-hint { display: block; font-size: 12px; }
   .tier-pool-title button::after { content: ""; position: absolute; inset: 0; }
   .tier-pool-title [aria-expanded=true] svg { rotate: 180deg; }
-  .tier-top > :first-child { width: 100%; }
-  .tier-top [role=status] { flex: 1; min-width: 0; }
-  .tier-top .tier-action { font-size: 13px; }
   .tiers :is(.tier-action, .btn, .tier-editor) { min-height: 44px; }
-  .tier-editor-actions .icon-btn, .tier-top .tier-action { min-width: 44px; height: 44px; }
+  .tier-editor-actions .icon-btn { min-width: 44px; height: 44px; }
   .tier-editor textarea, .tier-editor textarea:focus-visible { font-size: 16px; }
   .tier-layout {
     --tier-height: 58px;
@@ -238,7 +311,6 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
     position: sticky;
     top: 0;
     z-index: 2;
-    box-shadow: 0 5px 14px #05030955;
   }
   .tier-pool {
     grid-row: 1;
@@ -269,14 +341,19 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   }
   .tier-pool[data-expanded=true] .tier-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
   .tier-pool[data-expanded=true] .tier-games .tier-game { min-width: 0; width: 100%; }
-  .tier-pool[data-expanded=true] .tier-scroll .btn { width: 100%; margin-top: 8px; }
+  .tier-pool[data-expanded=true] .tier-scroll .more { margin: 8px auto 0; }
   .tier-games .tier-game { width: clamp(60px, 18cqw, 76px); scroll-snap-align: start; }
-  .tier-scroll .btn { flex: none; width: auto; margin: 0; }
+  .tier-scroll .more { flex: none; margin: 0; }
   .tier-scroll p { flex: 1; padding-block: 12px; }
 }
+@container tiers (max-width: 530px) {
+  .tier-summary { display: grid; flex: 1; max-width: 160px; gap: 4px; line-height: 1.2; }
+  .tier-summary strong { font-size: 25px; }
+  .tier-meter { width: 100%; height: 8px; }
+  .tier-access { font-size: 12px; }
+}
 @container tiers (max-width: 410px) {
-  .tier-pool .tier-action span, .tier-top .tier-action span { display: none; }
-  .tier-top .tier-action { justify-content: center; }
+  .tier-pool .tier-action span { display: none; }
   .tier-pool-title { gap: 4px; }
   .tier-pool > .row:first-child { column-gap: 6px; }
   .tier-tools { grid-template-columns: minmax(0, 1fr) 42%; }
@@ -286,7 +363,7 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
 @container tiers (max-width: 340px) {
   .tier-find { width: 32px; }
   .tier-top { column-gap: 5px; }
-  .tier-pool h3 { font-size: 16px; }
+  .tier-pool h3 { font-size: 24px; }
   .tier-pool .push { font-size: 12px; text-align: right; }
 }
 @media (max-height: 520px) {
@@ -296,7 +373,7 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
   .game-info:has(.tier-choices) :is(.game-gallery, .game-backdrop) { height: clamp(128px, 21dvh, 196px); }
   .game-info:has(.tier-choices) .info-content { gap: 10px; }
   .game-info:has(.tier-choices) .info-content header { margin-top: -24px; }
-  .game-info:has(.tier-choices) .poster { width: 60px; }
+  .game-info:has(.tier-choices) .info-cover { width: 60px; }
   .game-info .tier-action, .game-info:has(.tier-choices) button.link { min-height: 44px; }
   @media (min-width: 330px) {
     .tier-choices[data-compact=true] { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 6px; }
@@ -321,15 +398,14 @@ button.tier-game:is(:hover, :focus-visible) { filter: brightness(1.15); }
 .tier-public .tier-label { display: grid; place-items: center; text-align: center; }
 .tier-public .tier-slots { gap: 4px; }
 .tier-public .tier-game { cursor: pointer; }
-.tier-public .tier-game:focus-visible { outline: 2px solid var(--tier-color); }
 
-.tier-pool .tier-action:last-child { color: var(--rose); }
+.tier-pool .tier-action:last-child { color: var(--gold); }
 .tier-custom { grid-template-columns: minmax(0, 1fr); }
 .tier-custom > .row { flex-wrap: wrap; }
-.tier-results { max-height: 32dvh; overflow-y: auto; scrollbar-width: thin; }
+.tier-results { max-height: 32dvh; overflow-y: auto; }
 .tier-results button { width: 100%; padding: 6px; border-radius: 6px; text-align: left; overflow-wrap: anywhere; }
 .tier-results button:hover { background: #ffffff0b; }
-.tier-results .push { color: var(--rose); }
+.tier-results .push { color: var(--gold); }
 .game-info .tier-action { justify-content: center; }
 @media (max-width: 380px) {
   .tier-custom .store-picker span { display: none; }

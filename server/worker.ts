@@ -2,12 +2,30 @@ import { handleAsNodeRequest } from 'cloudflare:node'
 import { DurableObject } from 'cloudflare:workers'
 import { createApp } from './app.ts'
 import { cloudDatabase } from './database.ts'
-import { assetTimes } from './times.ts'
+import { mergeReleases, upcomingGames } from './discovery.ts'
+import { assetTimes, catalogVersion, type TimeLoader } from './times.ts'
+import type { DiscoveryGame } from '../shared.ts'
 
 interface Env {
   ASSETS: Fetcher
   BACKLOG: DurableObjectNamespace<Backlog>
   APP_ORIGIN?: string
+}
+
+function liveDiscovery(ctx: DurableObjectState, load: TimeLoader['discovery']) {
+  type Schedule = {games: DiscoveryGame[], expires: number}
+  let retryAfter = 0
+  return async () => {
+    const [bundled, saved] = await Promise.all([load(), ctx.storage.get<Schedule>('upcoming').catch(() => undefined)])
+    const now = Date.now()
+    if (now >= (saved?.expires ?? 0) && now >= retryAfter) {
+      retryAfter = now + 15 * 60_000
+      ctx.waitUntil(upcomingGames().then(games => {
+        if (games.length) return ctx.storage.put('upcoming', {games, expires: now + 86_400_000})
+      }).catch(() => {}))
+    }
+    return saved && bundled ? mergeReleases(bundled, saved.games) : bundled
+  }
 }
 
 export class Backlog extends DurableObject<Env> {
@@ -16,9 +34,10 @@ export class Backlog extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    const catalog = assetTimes(env.ASSETS)
     const {app, syncNext} = createApp({
       db: cloudDatabase(ctx.storage),
-      loadTimes: assetTimes(env.ASSETS),
+      loadTimes: {...catalog, discovery: liveDiscovery(ctx, catalog.discovery)},
       origins: env.APP_ORIGIN ? [new URL(env.APP_ORIGIN).origin] : undefined,
       trustProxy: true,
     })
@@ -60,9 +79,10 @@ export default {
     headers.set('x-forwarded-proto', url.protocol.slice(0, -1))
     headers.set('x-forwarded-for', headers.get('cf-connecting-ip') ?? '127.0.0.1')
     headers.set('cf-ipcountry', request.cf?.country ?? '')
-    const catalog = request.method === 'GET' && (url.pathname === '/api/search' || url.pathname === '/api/game-info')
+    const catalog = request.method === 'GET' && ['/api/search', '/api/game-info', '/api/discovery'].includes(url.pathname)
     if (catalog) {
-      const hit = await caches.default.match(request.url).catch(() => undefined)
+      url.searchParams.set('catalogVersion', String(catalogVersion))
+      const hit = await caches.default.match(url.href).catch(() => undefined)
       if (hit) return hit
       headers.delete('cookie')
       headers.delete('authorization')
@@ -71,7 +91,7 @@ export default {
       const response = await env.BACKLOG.getByName('app').fetch(new Request(request, { headers }))
       if (catalog && response.status === 200 && !response.headers.has('Set-Cookie') &&
           response.headers.get('Cache-Control')?.startsWith('public,')) {
-        ctx.waitUntil(caches.default.put(request.url, response.clone()).catch(() => {}))
+        ctx.waitUntil(caches.default.put(url.href, response.clone()).catch(() => {}))
       }
       return response
     } catch {

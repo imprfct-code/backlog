@@ -15,6 +15,10 @@ const results = z.object({
 
 const storeItem = z.object({
   id: z.number(),
+  name: z.string().optional(),
+  visible: z.boolean().optional(),
+  tagids: z.array(z.number()).optional(),
+  basic_info: z.object({developers: z.array(z.object({name: z.string()})).optional()}).optional(),
   success: z.number().optional(),
   is_free: z.boolean().optional(),
   best_purchase_option: z.object({
@@ -46,12 +50,15 @@ function releaseLabel(release: z.infer<typeof storeItem>['release']) {
   }
 }
 
-export async function steamItems(appIds: number[], country: string, assets = false) {
+export async function steamItems(appIds: number[], country: string, detail: 'prices' | 'assets' | 'discovery' = 'prices') {
   const url = new URL('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/')
   url.searchParams.set('input_json', JSON.stringify({
     ids: appIds.map(appid => ({appid})),
     context: {country_code: country, language: 'english'},
-    data_request: {include_assets: assets, include_release: true},
+    data_request: {
+      include_assets: detail !== 'prices', include_release: true,
+      ...(detail === 'discovery' && {include_basic_info: true, include_tag_count: 20}),
+    },
   }))
   const response = await fetch(url, {signal: AbortSignal.timeout(2500), redirect: 'error'})
   if (!response.ok) throw new Error()
@@ -59,31 +66,43 @@ export async function steamItems(appIds: number[], country: string, assets = fal
   return data.response.store_items
 }
 
+export function storeDetails(item: z.infer<typeof storeItem>) {
+  const path = item.assets?.library_capsule
+  const cover = steamCover(item.id, path && /^[a-z0-9_/-]+\.(jpg|png|webp)$/i.test(path) ? path : undefined)
+  return {cover, release: releaseLabel(item.release)}
+}
+
 async function loadStoreDetails(games: Wish[]) {
-  const items = await steamItems(games.flatMap(game => game.appId ?? []), 'US', true)
+  const items = await steamItems(games.flatMap(game => game.appId ?? []), 'US', 'assets')
   for (const item of items) {
     const game = games.find(game => game.appId === item.id)
-    if (!game) continue
-    const path = item.assets?.library_capsule
-    if (path && /^[a-z0-9_/-]+\.(jpg|png|webp)$/i.test(path)) {
-      game.cover = steamCover(item.id, path)
-    }
-    game.release = releaseLabel(item.release)
+    if (game) Object.assign(game, storeDetails(item))
   }
 }
 
-export async function steamProducts(term: string, country = 'US') {
+async function steamResults(params: Record<string, string>, country: string) {
   const url = new URL('https://store.steampowered.com/search/results/')
   // Steam's game-only filter excludes soundtracks, DLC and software.
-  url.search = new URLSearchParams({ term, category1: '998', json: '1', l: 'english', cc: country.toLowerCase() }).toString()
+  url.search = new URLSearchParams({ ...params, category1: '998', json: '1', l: 'english', cc: country.toLowerCase() }).toString()
   const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' })
   if (!response.ok) throw new Error()
   const { items } = results.parse(await response.json())
+  // The store includes the app ID only in the logo URL.
+  return items.map(item => ({
+    appId: Number(item.logo.match(/\/apps\/(\d{1,10})\//)?.[1]),
+    title: item.name.replaceAll('&amp;', '&').trim(),
+  }))
+}
+
+export async function mostWishlisted() {
+  const games = await steamResults({ filter: 'popularwishlist', count: '100' }, 'US')
+  const ids = games.map(game => game.appId).filter(Boolean)
+  return ids.length ? steamItems(ids, 'US', 'discovery') : []
+}
+
+export async function steamProducts(term: string, country = 'US') {
   const games: Wish[] = []
-  for (const item of items) {
-    // The store includes the app ID only in the logo URL.
-    const appId = Number(item.logo.match(/\/apps\/(\d{1,10})\//)?.[1])
-    const title = item.name.replaceAll('&amp;', '&').trim()
+  for (const { appId, title } of await steamResults({term}, country)) {
     if (!appId || !title || title.length > 256) continue
     games.push({ appId, title, cover: steamCover(appId) })
     if (games.length === 10) break

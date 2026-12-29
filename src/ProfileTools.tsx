@@ -4,7 +4,7 @@ import { scenes, showcaseLimit, steamLink, psnLink, type ProfileSettings } from 
 import type { Game } from '../shared'
 import type { ImportSettings } from './Connections'
 import { matchesTitle } from './games'
-import { Cover, PlatformIcon } from './ui'
+import { Cover, MoreButton, PlatformIcon } from './ui'
 
 type Tools = {settings: ProfileSettings, change: (fields: Partial<ProfileSettings>) => void}
 const colors = {Peach: '#ffab9d', Gold: '#ffcf83', Mint: '#80dcb7', Sky: '#91caff', Violet: '#ccaaff', Pink: '#ffacd4'}
@@ -30,7 +30,7 @@ function Order<T>({items, label, index, update, remove}: {
 }
 
 export function Artwork({settings, change, upload, custom}: Tools & {upload: (file: File) => void, custom?: string}) {
-  return <div className="profile-artwork">
+  return <div className="profile-artwork game-panel">
     <div className="profile-scenes">
       <label className="profile-upload"><ImageUp size={19}/>Upload
         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" aria-label="Upload background"
@@ -65,7 +65,7 @@ export function Artwork({settings, change, upload, custom}: Tools & {upload: (fi
 }
 
 export function Links({settings, change, profiles, hasTier}: Tools & {profiles?: ImportSettings['profiles'], hasTier: boolean}) {
-  return <div className="link-fields">
+  return <div className="link-fields game-panel">
     {(['Steam', 'PSN'] as const).map(platform => {
       const steam = platform === 'Steam'
       const field = steam ? 'steam' : 'psn'
@@ -125,7 +125,7 @@ export function ShowcaseEditor({games, settings, change}: Tools & {games: Game[]
           <span><bdi>{game.title}</bdi><small>{game.platform}</small></span><Plus size={16}/>
         </button>)}
         {!available.length && <p className="muted">No matching games.</p>}
-        {available.length > limit && <button className="link" onClick={() => setLimit(limit + 20)}>Show more</button>}
+        {available.length > limit && <MoreButton onClick={() => setLimit(limit + 20)}/>}
       </div>
     </div>}
   </>

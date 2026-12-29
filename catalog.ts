@@ -27,7 +27,12 @@ function game(appId: number, title: string, hours: number, genre: string): Catal
   return { appId, title, hours, genre, cover: `/covers/${appId}.webp` }
 }
 
-export function catalogId(game: Pick<GameInput, 'cover' | 'title'>) {
+export function catalogId(game: {title: string, cover: string, platform?: string | null, externalId?: string, appId?: number}) {
+  if (game.appId) return game.appId
+  if (game.platform === 'Steam' && game.externalId && /^[1-9]\d{0,9}$/.test(game.externalId)) return Number(game.externalId)
+  const steam = game.cover.match(/\.steamstatic\.com\/.*?apps\/([1-9]\d{0,9})\//)
+  if (steam) return Number(steam[1])
+  if (coverSource(game) === watchDogs.cover) return watchDogs.appId
   const match = (entry: Pick<GameInput, 'title' | 'cover'>) => entry.cover === game.cover || entry.title === game.title
   return catalog.find(match)?.appId ?? upcoming.find(match)?.appId
 }

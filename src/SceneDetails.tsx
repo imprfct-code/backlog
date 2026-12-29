@@ -7,7 +7,7 @@ type Scene = typeof scenes[number]['id']
 
 export function SceneDetails({scene, position}: {scene: Scene, position?: number}) {
   const [spark, setSpark] = useState(0)
-  if (scene === 'plain') return null
+  if (scene === 'plain' || scene === 'hela' || scene === 'stray') return null
   if (scene === 'aurora' || scene === 'lanterns' || scene === 'orbit') return <Sky scene={scene} position={position}/>
 
   return (

@@ -1,7 +1,7 @@
 import { Skeleton } from './Skeleton'
 import { useEffect, useMemo, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import {
-  Archive, ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Play, Plus, Search, Star, Trash2, Trophy, X,
+  Archive, ArrowLeft, Bookmark, ChevronDown, Clock3, ExternalLink, Globe, Infinity as InfinityIcon, ListPlus, LockKeyhole, Pencil, PencilLine, Plus, Search, Star, Trash2, Trophy, X,
 } from 'lucide-react'
 import { catalog } from '../catalog'
 import { platforms, type Game, type GameChanges, type GameInput, type GameTimes } from '../shared'
@@ -9,10 +9,11 @@ import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
 import type { Source } from './Connections'
 import { duration, gameEstimate, matchesTitle, newGame } from './games'
+import { PixelIcon } from './PixelIcon'
 import { GameInfo } from './GameInfo'
 import { Dropdown, PlatformSelect, StatusSelect } from './Dropdown'
 import { searchStore, StorePicker } from './StoreSearch'
-import { Cover, FavoriteHeart, Modal, tiltCover } from './ui'
+import { Cover, FavoriteHeart, Modal, MoreButton, tiltCover } from './ui'
 import type { Lists } from './useLists'
 import './game-dialog.css'
 import './review.css'
@@ -116,13 +117,12 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
       <div className="results" key={store + term}>
         {busy && <Skeleton view="rows"/>}
         {message && <p className="muted" role="status">{message}</p>}
-        {!busy && !message && !entries.length && <p className="muted">Search {store === 'PSN' ? 'PlayStation Store' : 'Steam'} or add a game manually.</p>}
         {entries.slice(0, shown).map(entry => 'id' in entry ? (
           <div className="search-game" key={entry.id}>
             <button disabled={busy} onClick={() => open(entry)}
               aria-label={(entry.hidden ? 'Restore ' : 'Open ') + entry.title + ' on ' + entry.platform}>
               <span className="mini"><Cover game={entry}/></span>
-              <span>{entry.title}<span className="muted">{entry.platform} · {entry.hidden ? 'Archived' : 'In library'}</span></span>
+              <span>{entry.title}<span className="muted meta"><span>{entry.platform}</span><span>{entry.hidden ? 'Archived' : 'In library'}</span></span></span>
               <span className="link push">{entry.hidden ? 'Restore' : 'Open'}</span>
             </button>
             <button className="icon-btn" disabled={busy} title="Add on another platform"
@@ -139,7 +139,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
             {!owned(entry) && bookmark(entry)}
           </div>
         ))}
-        {entries.length > shown && <button className="link" onClick={() => setShown(shown + 50)}>Show more games</button>}
+        {entries.length > shown && <MoreButton onClick={() => setShown(shown + 50)}/>}
       </div>
       <div className="row search-actions">
         {hiddenGames.length > 0 && <button className="row link" onClick={showHidden}>
@@ -163,7 +163,7 @@ type Props = SearchProps & {
   confirmDismiss: RefObject<(() => void) | null>
   close: () => void
   guest: boolean
-  initial?: GameInput
+  initial?: GameInput & Wish
   times: Record<string, GameTimes>
   save: (data: GameInput, listId?: string) => Promise<void>
   saved: () => void
@@ -368,7 +368,7 @@ export default function GameDialog({game, games, start, lists, guest, hidden, in
   const estimate = gameEstimate(draft, times[draft.title])
   if (preview && !game) {
     return <GameInfo game={draft} times={times[draft.title]}>
-      <div className="row">
+      <div className="row info-actions">
         <button className="btn primary" onClick={() => setPreview(false)}><Plus size={16}/>Add to library</button>
         {bookmark(draft)}
       </div>
@@ -381,23 +381,22 @@ export default function GameDialog({game, games, start, lists, guest, hidden, in
       {game.notes && <p className="info-notes" dir="auto"><b>Private notes</b>{game.notes}</p>}
       {game.review && <p className="info-notes" dir="auto"><b>Your review</b>{game.review.text}</p>}
     </>
-    return <GameInfo game={game} times={times[game.title]} notes={notes}>
-      <div className="row muted">
-        <span>{game.status}</span>
-        {!!game.minutes && <span>{duration(game.minutes)} played</span>}
-        {!!game.total && <span className="row"><Trophy size={15}/>{game.earned ?? 0}/{game.total}</span>}
-        {game.review && <span className="row"><Star size={15} fill="currentColor"/>{game.review.rating}/5</span>}
-      </div>
+    const progress = <>
+      {!!game.minutes && <span>{duration(game.minutes)} played</span>}
+      {!!game.total && <span className="row"><Trophy size={15}/>{game.earned ?? 0}/{game.total}</span>}
+      {game.review && <span className="row"><Star size={15} fill="currentColor"/>{game.review.rating}/5</span>}
+    </>
+    return <GameInfo game={game} status={game.status} progress={progress} times={times[game.title]} notes={notes}>
       {error && <p role="alert" className="error">{error}</p>}
-      <div className="row">
+      <div className="row info-actions">
         <button className="btn primary" disabled={busy} onClick={() => {
           if (!playing) return void run(() => start(game))
           setSession(30)
           setPreview(false)
         }}>{playing ? <><Clock3 size={16}/>Log time</> :
-          <><Play size={15}/>{game.status === 'Beaten' ? 'Play again' : game.status === 'Paused' ? 'Resume playing' : 'Start playing'}</>}</button>
-        <button className="btn" disabled={busy} onClick={() => setPreview(false)}>Edit game</button>
-        <button className="favorite push" aria-label="Favorite" aria-pressed={current.favorite} disabled={busy}
+          <><PixelIcon name="cursor"/>{game.status === 'Beaten' ? 'Play again' : game.status === 'Paused' ? 'Resume playing' : 'Start playing'}</>}</button>
+        <button className="btn" disabled={busy} onClick={() => setPreview(false)}><PixelIcon name="pencil" size={14}/>Edit game</button>
+        <button className="btn square favorite" title="Favorite" aria-label="Favorite" aria-pressed={current.favorite} disabled={busy}
           onClick={() => quickEdit({favorite: !current.favorite})}><FavoriteHeart active={current.favorite}/></button>
       </div>
     </GameInfo>

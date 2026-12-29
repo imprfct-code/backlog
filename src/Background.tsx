@@ -1,9 +1,10 @@
 import { Skeleton } from './Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { Check, ImageIcon, Upload, X } from 'lucide-react'
+import { Check, Upload, X } from 'lucide-react'
 import { api } from './api'
-import { scenes } from '../profile'
+import { PixelIcon } from './PixelIcon'
+import { gameScenes, landscapes, scenes } from '../profile'
 import './background.css'
 
 const guestKey = 'backlog.guest.background'
@@ -57,7 +58,7 @@ export async function compress(file: File) {
   }
 }
 
-export function useBackground(userId: string | undefined, notify: (message: string) => void) {
+export function useBackground(userId: string | undefined) {
   const [saved, setSaved] = useState<{owner?: string, url: string}>()
   const [preview, setPreview] = useState<string>()
   const [saving, setSaving] = useState<string>()
@@ -119,7 +120,6 @@ export function useBackground(userId: string | undefined, notify: (message: stri
       if (session !== version.current) return
       setSaved({owner: userId, url: imageUrl(value, !userId)})
       setOpen(false)
-      if ('hint' in choice && !matchMedia('(prefers-reduced-motion: reduce)').matches) notify(choice.hint)
     } catch (err) {
       if (session !== version.current) return
       if (ready) {
@@ -133,10 +133,22 @@ export function useBackground(userId: string | undefined, notify: (message: stri
     }
   }
 
+  function renderScene(scene: typeof scenes[number]) {
+    return <button type="button" key={scene.id} disabled={busy} aria-pressed={selected === scene.url}
+      onPointerEnter={event => { if (event.pointerType !== 'touch') setPreview(scene.url) }}
+      onPointerLeave={() => setPreview(undefined)}
+      onFocus={() => setPreview(scene.url)} onBlur={() => setPreview(undefined)}
+      onClick={() => choose(scene)}>
+      {scene.url && <img src={'/backgrounds/thumbs/' + scene.id + '.webp'} alt=""/>}
+      <span>{scene.name}</span>
+      {selected === scene.url && <Check size={15}/>}
+    </button>
+  }
+
   const control = (
     <Popover.Root open={open} onOpenChange={next => { setOpen(next); setPreview(undefined) }}>
       <Popover.Trigger className="background-trigger" aria-label="Change background" title="Change background">
-        <ImageIcon size={18}/>
+        <PixelIcon name="landscape" size={18}/>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="background-position" align="end" sideOffset={8} collisionPadding={10}>
@@ -146,23 +158,17 @@ export function useBackground(userId: string | undefined, notify: (message: stri
               <Popover.Close className="icon-btn push" aria-label="Close"><X size={17}/></Popover.Close>
             </div>
             <div className="background-choices">
-              {scenes.map(scene => (
-                <button type="button" key={scene.id} disabled={busy} aria-pressed={selected === scene.url}
-                  onPointerEnter={event => { if (event.pointerType !== 'touch') setPreview(scene.url) }}
-                  onPointerLeave={() => setPreview(undefined)}
-                  onFocus={() => setPreview(scene.url)} onBlur={() => setPreview(undefined)}
-                  onClick={() => choose(scene)}>
-                  {scene.url && <img src={'/backgrounds/thumbs/' + scene.id + '.webp'} alt=""/>}
-                  <span>{scene.name}</span>
-                  {selected === scene.url && <Check size={15}/>}
-                </button>
-              ))}
+              {landscapes.map(renderScene)}
               <button type="button" className="upload-background" disabled={busy}
                 onClick={() => upload.current?.click()}>
                 {custom && <img src={selected} alt=""/>}
                 <span><Upload size={15}/>{custom ? 'Replace image' : 'Upload image'}</span>
                 {custom && <Check size={15}/>}
               </button>
+            </div>
+            <h3 id="game-scenes">Games</h3>
+            <div className="background-choices" role="group" aria-labelledby="game-scenes">
+              {gameScenes.map(renderScene)}
             </div>
             <input type="file" ref={upload} hidden accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
               onChange={event => {
@@ -184,5 +190,10 @@ export function useBackground(userId: string | undefined, notify: (message: stri
   )
 
   const url = selected === undefined ? scenes[0].url : saving ?? (open ? preview : undefined) ?? selected
+  useEffect(() => {
+    const root = document.documentElement.style
+    root.setProperty('--scene-bg', url ? 'url("' + url + '")' : 'none')
+    return () => { root.removeProperty('--scene-bg') }
+  }, [url])
   return {url, control}
 }

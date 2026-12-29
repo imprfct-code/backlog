@@ -32,7 +32,6 @@
   padding: 0;
   overflow-y: auto;
   max-height: 41dvh;
-  scrollbar-width: thin;
   overscroll-behavior: contain;
 }
 .plan-steps li, .step-info {

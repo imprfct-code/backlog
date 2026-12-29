@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Heart, MessageCircle, Send, Trash2 } from 'lucide-react'
 import type { FeedReview, ReviewComment, ReviewThread } from '../shared'
 import { api } from './api'
+import { MoreButton } from './ui'
 
 const date = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -82,8 +83,7 @@ export function ReviewActions({review, initial}: {review: FeedReview, initial?: 
         </div>
         <div dir="auto">{comment.text}</div>
       </div>)}
-      {comments.length < entry.comments && <button className="link" disabled={busy}
-        onClick={() => run(() => load(true))}>Older comments</button>}
+      {comments.length < entry.comments && <MoreButton items="comments" disabled={busy} onClick={() => run(() => load(true))}/>}
     </div>}
   </div>
 }

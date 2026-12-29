@@ -1,8 +1,10 @@
 import { gunzipSync } from 'node:zlib'
 import type { Express } from 'express'
 import { z } from 'zod'
-import type { GameTimes } from '../shared.ts'
+import type { DiscoveryGame, GameStats, GameTimes } from '../shared.ts'
+import { tierKey } from '../tiers.ts'
 
+export const catalogVersion = 9
 const gameTitle = z.string().min(1).max(256)
 const request = z.strictObject({
   titles: z.array(gameTitle).max(20_000),
@@ -11,11 +13,20 @@ const request = z.strictObject({
 
 export type TimeIndex = Record<string, GameTimes | null>
 export type TagIndex = { names: string[], rows: string[] }
-export type TimeData = { times: TimeIndex, tags?: TagIndex }
-export type TimeLoader = () => Promise<TimeData | undefined>
+export type TimeData = { times: TimeIndex, tags?: TagIndex, discovery?: DiscoveryGame[] }
+export type TimeLoader = {
+  times(): Promise<TimeIndex | undefined>
+  tags(): Promise<TagIndex | undefined>
+  discovery(): Promise<DiscoveryGame[] | undefined>
+}
 
 export function normalizeTitle(title: string) {
   return title.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
+}
+
+export function baseTitle(title: string) {
+  return normalizeTitle(tierKey(title.replace(/\s+\(\d{4}(?: edition)?\)$/i, '')
+    .replace(/\b(?:(?:special|anniversary|enhanced|legacy|farewell) edition|remastered|the final cut)$/i, '')))
 }
 
 export function lookupTime(index: TimeIndex, title: string, steamId?: string) {
@@ -27,8 +38,8 @@ export function lookupTime(index: TimeIndex, title: string, steamId?: string) {
   if (year) return index[normalizeTitle(title.slice(0, year.index)) + ':' + year[1]]
 }
 
-// Keep the full catalog as sorted text. Only expand tags for requested games.
-function lookupTags({ names, rows }: TagIndex, id: string) {
+// Keep the full catalog as sorted text. Only expand metadata for requested games.
+function tagRow({ rows }: TagIndex, id: string) {
   const key = id + '\t'
   let start = 0
   let end = rows.length
@@ -38,33 +49,82 @@ function lookupTags({ names, rows }: TagIndex, id: string) {
     else end = mid
   }
   const row = rows[start]
-  if (row?.startsWith(key)) return row.slice(key.length).split(',').map(code => names[Number(code)])
+  if (row?.startsWith(key)) return row.slice(key.length)
+}
+
+export function lookupMetadata(index: TagIndex, title: string, steamId?: string) {
+  let app = steamId ? 'steam:' + steamId : undefined
+  let row = app ? tagRow(index, app) : undefined
+  if (row === undefined) {
+    app = undefined
+    const key = normalizeTitle(title)
+    row = tagRow(index, key)
+    if (row === undefined) {
+      const base = baseTitle(title)
+      if (base !== key) row = tagRow(index, base)
+    }
+    if (row?.startsWith('steam:')) {
+      app = row
+      row = tagRow(index, app)
+    }
+  }
+  const [codes, reviews, positive, igdb, developer, links, praise, coldStart] = row?.split('\t') ?? []
+  const labels = codes ? codes.split(',').map(code => index.names[Number(code)]) : []
+  let studio = developer
+  if (labels.length < 6) {
+    const [genres, fallback] = tagRow(index, 'genres:' + normalizeTitle(title))?.split('\t') ?? []
+    studio ||= fallback
+    for (const code of genres?.split(',') ?? []) {
+      const genre = index.names[Number(code)]
+      if (!labels.includes(genre)) labels.push(genre)
+    }
+  }
+  const acclaim = praise || (!reviews && tagRow(index, 'acclaim:' + normalizeTitle(title)))
+  if (!labels.length && !reviews && !acclaim) return
+  return {
+    tags: labels.length ? labels : undefined,
+    stats: reviews || acclaim || studio ? {
+      reviews: reviews ? Number(reviews) : undefined, positive: positive ? Number(positive) : undefined,
+      acclaim: acclaim ? Number(acclaim) : undefined,
+      appId: app ? Number(app.slice(6)) : undefined,
+      igdb: igdb ? Number(igdb) : undefined,
+      studio: studio || undefined,
+      coldStart: coldStart ? true : undefined,
+      neighbors: links ? JSON.parse(links) as GameStats['neighbors'] : undefined,
+    } : undefined,
+  }
 }
 
 export function assetTimes(assets: { fetch(url: string): Promise<Pick<Response, 'ok' | 'arrayBuffer'>> }): TimeLoader {
-  let loading: Promise<TimeData | undefined> | undefined
-  async function read(file: string) {
-    const asset = await assets.fetch('https://assets.local/_times/' + file)
-    if (!asset.ok) throw new Error('Missing catalog data')
-    return gunzipSync(new Uint8Array(await asset.arrayBuffer())).toString()
+  function cached<T>(file: string, parse: (text: string) => T) {
+    let loading: Promise<T | undefined> | undefined
+    async function read() {
+      const asset = await assets.fetch('https://assets.local/_times/' + file)
+      if (!asset.ok) throw new Error('Missing catalog data')
+      return parse(gunzipSync(new Uint8Array(await asset.arrayBuffer())).toString())
+    }
+    return () => loading ??= read().catch(() => {
+      loading = undefined
+      return undefined
+    })
   }
-  async function loadTags(): Promise<TagIndex> {
-    const rows = (await read('tags.bin')).split('\n')
-    const names = JSON.parse(rows.shift()!)
-    return { names, rows }
+  return {
+    times: cached('index.bin', text => Object.setPrototypeOf(JSON.parse(text), null)),
+    tags: cached('tags.bin', text => {
+      const rows = text.split('\n')
+      return { names: JSON.parse(rows.shift()!), rows }
+    }),
+    discovery: cached('discovery.bin', JSON.parse),
   }
-  async function load() {
-    const times: TimeIndex = Object.setPrototypeOf(JSON.parse(await read('index.bin')), null)
-    const tags = await loadTags().catch(() => undefined)
-    return { times, tags }
-  }
-  return () => loading ??= load().catch(() => {
-    loading = undefined
-    return undefined
-  })
 }
 
-export function registerTimes(app: Express, loadTimes: TimeLoader) {
+export function registerTimes(app: Express, load: TimeLoader) {
+  app.get('/api/discovery', async (_req, res) => {
+    const games = await load.discovery() ?? []
+    if (games.length) res.set('Cache-Control', 'public, max-age=300, s-maxage=3600')
+    res.json({ games })
+  })
+
   app.post('/api/times', async (req, res) => {
     const { data } = request.safeParse(req.body)
     if (!data) {
@@ -76,23 +136,24 @@ export function registerTimes(app: Express, loadTimes: TimeLoader) {
       return
     }
 
-    const index = await loadTimes()
-    if (!index) {
+    const [index, metadata] = await Promise.all([load.times(), load.tags()])
+    if (!index && !metadata) {
       res.status(503).json({ error: 'Could not load HowLongToBeat estimates. Try again later.' })
       return
     }
     const times: Record<string, GameTimes> = Object.create(null)
-    const tags: Record<string, string[]> | undefined = index.tags && Object.create(null)
+    const tags: Record<string, string[]> | undefined = metadata && Object.create(null)
+    const stats: Record<string, GameStats> | undefined = metadata && Object.create(null)
     for (const title of data.titles) {
       const steamId = data.steamIds?.[title]
-      const result = lookupTime(index.times, title, steamId)
+      const result = index && lookupTime(index, title, steamId)
       if (result) times[title] = result
-      if (index.tags && tags) {
-        const steam = steamId && lookupTags(index.tags, 'steam:' + steamId)
-        const labels = steam || lookupTags(index.tags, normalizeTitle(title))
-        if (labels) tags[title] = labels
+      if (metadata && tags && stats) {
+        const meta = lookupMetadata(metadata, title, steamId)
+        if (meta?.tags) tags[title] = meta.tags
+        if (meta?.stats) stats[title] = meta.stats
       }
     }
-    res.json({ times, tags })
+    res.json({ times, tags, stats })
   })
 }

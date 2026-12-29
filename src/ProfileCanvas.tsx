@@ -160,7 +160,7 @@ export function ProfileCanvas({blocks, update, replaceImage, children}: Props) {
       const grip = (handle: Handle) => {
         const action = handle === 'move' ? 'Move' : handle === 'resize' ? 'Resize' : 'Resize from left'
         return <button className={'block-grip ' + handle} aria-label={action + ' ' + label}
-          title={action + ' · Drag or use arrow keys'} onPointerDown={e => begin(e, block, handle)}
+          title={action + ' (drag or use arrow keys)'} onPointerDown={e => begin(e, block, handle)}
           onKeyDown={e => keyboard(e, block, handle)}>
           {handle === 'move' ? <GripHorizontal size={19}/> : <MoveDiagonal2 size={15}/>}
         </button>
@@ -179,7 +179,7 @@ export function ProfileCanvas({blocks, update, replaceImage, children}: Props) {
           {!narrow && grip('left')}
           {grip('resize')}
         </>}
-        <div className="block-body" onPointerDown={event => {
+        <div className={item.surface === 'glass' || item.surface === 'accent' ? 'block-body game-panel' : 'block-body'} onPointerDown={event => {
           if (block.kind === 'Image' && event.pointerType === 'mouse') begin(event, block, 'move')
         }}>{children(block)}</div>
       </div>

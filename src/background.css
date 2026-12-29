@@ -1,53 +1,47 @@
-.background-trigger {
+.account-slot { position: relative; }
+.account-slot .background-trigger {
   position: absolute;
   z-index: 1;
-  right: clamp(12px, 3vw, 52px);
-  margin-top: 14px;
+  top: calc(100% + 8px);
+  left: 50%;
+  translate: -50% 0;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  color: #fff3ed;
-  background: #100d18a6;
-  backdrop-filter: blur(10px);
-  box-shadow: inset 0 0 0 1px #fff2, 0 2px 8px #08061133;
-  border-radius: 11px;
-  transition: opacity .18s, background-color .15s, color .15s;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 2px var(--rim), inset 0 -3px var(--deep);
+  clip-path: var(--keycap);
+  transition: background-color .15s, color .15s;
 }
-.background-trigger:is(:hover, :focus-visible, [aria-expanded=true]) {
-  background: #211a29ed;
-  color: #ffb096;
+.account-slot .background-trigger:focus-visible { outline-offset: -4px; }
+.account-slot .background-trigger:is(:hover, :focus-visible, [aria-expanded=true]) {
+  background: #40324f;
+  color: var(--gold);
 }
-@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
-  .sky:is(:not(:hover), :has(.topbar:hover)) .background-trigger:not(:focus-visible, [aria-expanded=true]) {
-    opacity: 0;
-    pointer-events: none;
-  }
+@media (min-width: 701px) and (max-width: 910px) {
+  .topbar:has(.background-trigger) nav { width: calc(100% - 72px); }
 }
-@media (max-width: 560px) {
-  .background-trigger { margin-top: 5px; width: 36px; height: 36px; }
+@media (max-width: 700px), (max-width: 910px) and (pointer: coarse) {
+  .account-slot .background-trigger { top: 100%; }
 }
-.background-position { z-index: 30; }
+.background-position { z-index: 50; }
 .background-panel {
   width: min(336px, var(--available-width));
   max-height: var(--available-height);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 14px 14px;
-  border: 1px solid #493b50;
-  border-radius: 15px;
-  background: #211a29;
-  box-shadow: 0 14px 38px #04020888;
-  transform-origin: var(--transform-origin);
-  transition: opacity .16s, scale .18s var(--settle);
 }
-.background-panel:is([data-starting-style], [data-ending-style]) { opacity: 0; scale: .97; }
-.background-panel h2 { font-size: 16px; }
+.background-panel h2 { font: 400 28px/1 var(--display); letter-spacing: 0; }
+.background-panel h3 { font: 400 22px/1 var(--display); margin: 16px 0 0; }
 .background-panel p { margin-top: 10px; }
 .background-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
   margin-top: 9px;
 }
 .background-choices button {
@@ -57,10 +51,11 @@
   align-items: flex-end;
   padding: 10px;
   aspect-ratio: 1.85;
-  border-radius: 9px;
+  border: 2px solid var(--rim);
+  border-radius: 3px;
   overflow: hidden;
   background: #000;
-  box-shadow: inset 0 0 0 1px #ffffff18;
+  box-shadow: 0 3px var(--deep);
   color: white;
   font-size: 13px;
   font-weight: 550;
@@ -74,34 +69,36 @@
   height: 100%;
   object-fit: cover;
   object-position: 72% center;
-  transition: scale .22s var(--settle);
 }
 .background-choices button:has(img)::after {
   content: "";
-  background: linear-gradient(transparent 25%, #0a0616e0);
+  background: linear-gradient(transparent 20%, #0a0616f2);
 }
 .background-choices button > svg {
   position: absolute;
   top: 7px;
   right: 7px;
   padding: 3px;
-  border-radius: 50%;
-  background: var(--rose);
-  color: #321628;
+  box-shadow: 0 2px var(--deep);
+  background: var(--gold);
+  color: var(--deep);
   stroke-width: 3;
   box-sizing: content-box;
 }
 .background-choices .upload-background { grid-column: 1 / -1; aspect-ratio: auto; min-height: 48px; }
 .background-choices .upload-background:not(:has(img)) {
-  background: #30263b;
+  background: var(--surface);
   align-items: center;
   justify-content: center;
-  color: #eedbed;
+  color: var(--ink);
 }
 .background-choices span { display: flex; align-items: center; gap: 6px; }
-.background-choices button:enabled:is(:hover, :focus-visible) img { scale: 1.07; }
-.background-choices button:enabled:is(:hover, :focus-visible) span { color: #ffb8ad; }
-.background-choices button:focus-visible { filter: brightness(1.3); }
+.background-choices button:is([aria-pressed=true], :has(> svg), :hover, :focus-visible) { border-color: var(--gold); }
+.background-choices button:enabled:is(:hover, :focus-visible) span { color: var(--gold); }
+@media (prefers-reduced-motion: no-preference) {
+  .background-choices img { transition: scale .2s var(--settle); }
+  .background-choices button:enabled:is(:hover, :focus-visible) img { scale: 1.06; }
+}
 @media (pointer: coarse) {
   .background-panel .icon-btn { width: 44px; height: 44px; margin-block: -6px; margin-right: -8px; }
 }

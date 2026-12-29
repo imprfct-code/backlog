@@ -33,6 +33,23 @@ export function removeFromTiers(db: Database, userId: string, ids: Set<string>) 
   db.prepare('UPDATE tier_lists SET rows = ? WHERE user_id = ?').run(JSON.stringify(rows), userId)
 }
 
+function board(list?: Record<string, unknown>): TierBoard {
+  if (!list) return {rows: [], custom: [], hidden: []}
+  return {
+    rows: JSON.parse(list.rows as string),
+    custom: JSON.parse(list.custom as string),
+    hidden: JSON.parse(list.hidden as string),
+  }
+}
+
+export function readTiers(db: Database, userId: string) {
+  const list = db.prepare(`
+    SELECT rows, custom, hidden, share_id AS shareId FROM tier_lists
+    LEFT JOIN tier_shares USING (user_id) WHERE user_id = ?
+  `).get(userId)
+  return {board: board(list), shareId: typeof list?.shareId === 'string' ? list.shareId : null}
+}
+
 export function registerTiers(app: Express, db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tier_lists (
@@ -50,10 +67,6 @@ export function registerTiers(app: Express, db: Database) {
       db.exec("ALTER TABLE tier_lists ADD COLUMN hidden TEXT NOT NULL DEFAULT '[]'")
     })
   }
-  const read = db.prepare(`
-    SELECT rows, custom, hidden, share_id AS shareId FROM tier_lists
-    LEFT JOIN tier_shares USING (user_id) WHERE user_id = ?
-  `)
   const save = db.prepare(`
     INSERT INTO tier_lists (user_id, rows, custom, hidden) VALUES (?, ?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET rows = excluded.rows, custom = excluded.custom, hidden = excluded.hidden
@@ -82,20 +95,10 @@ export function registerTiers(app: Express, db: Database) {
     return { rows: uniqueRows(rows, entries, hidden), entries }
   }
 
-  function board(list?: Record<string, unknown>): TierBoard {
-    if (!list) return {rows: [], custom: [], hidden: []}
-    return {
-      rows: JSON.parse(list.rows as string),
-      custom: JSON.parse(list.custom as string),
-      hidden: JSON.parse(list.hidden as string),
-    }
-  }
-
   function savedList(userId: string, publicOnly = false) {
-    const list = read.get(userId)
-    const data = board(list)
+    const {board: data, shareId} = readTiers(db, userId)
     const { rows } = rankings(userId, data, publicOnly)
-    return { ...data, rows, shareId: typeof list?.shareId === 'string' ? list.shareId : null }
+    return { ...data, rows, shareId }
   }
 
   app.get('/api/tiers', requireUser, (_req, res) => {
@@ -109,8 +112,8 @@ export function registerTiers(app: Express, db: Database) {
       return
     }
     const userId = res.locals.user.id
-    const previous = data.custom && data.hidden ? undefined : read.get(userId)
-    const {custom, hidden} = {...board(previous), ...data}
+    const previous = data.custom && data.hidden ? board() : readTiers(db, userId).board
+    const {custom = previous.custom, hidden = previous.hidden} = data
     const { rows } = rankings(userId, {rows: data.rows, custom, hidden})
     save.run(userId, JSON.stringify(rows), JSON.stringify(custom), JSON.stringify(hidden))
     res.json({ rows })

@@ -8,7 +8,7 @@ import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
 import { psnProducts, storeCover } from './psn.ts'
 import { steamProducts } from './search.ts'
-import { lookupTime, type TimeLoader } from './times.ts'
+import { lookupMetadata, lookupTime, type TimeLoader } from './times.ts'
 
 const input = z.object({
   title: z.string().trim().min(1).max(256),
@@ -56,7 +56,7 @@ async function steamInfo(title: string, steamId?: string): Promise<GameInfo | un
     publisher: data.publishers?.join(', '),
     developer: data.developers?.join(', '),
     release: data.release_date?.date,
-    genre: data.genres?.map(game => game.description).join(' · '),
+    genre: data.genres?.map(game => game.description).join(', '),
     screenshots, previews,
     store: 'https://store.steampowered.com/app/' + id + '/',
   }
@@ -82,7 +82,7 @@ async function psnInfo(title: string): Promise<GameInfo | undefined> {
   return result
 }
 
-export function registerGameInfo(app: Express, db: Database, loadTimes: TimeLoader) {
+export function registerGameInfo(app: Express, db: Database, load: TimeLoader) {
   const cache = requestCache<GameInfo>(256, 60 * 60_000, info => !!info.description)
   const limit = limitRequests(db, 'game-info', {
     limit: 60, windowMs: 60_000, standardHeaders: false, message: 'Too many requests. Try again in a minute.',
@@ -96,15 +96,16 @@ export function registerGameInfo(app: Express, db: Database, loadTimes: TimeLoad
     const {title, steamId, store} = data
     const key = JSON.stringify([store, steamId, title.toLowerCase()])
     const info = await cache.load(key, async () => {
-      const [index, product] = await Promise.all([
-        loadTimes(),
+      const [index, tags, product] = await Promise.all([
+        load.times(), load.tags(),
         (store === 'PSN' ? psnInfo(title) : steamInfo(title, steamId)).catch(() => undefined),
       ])
-      const times = index && lookupTime(index.times, title, steamId)
+      const times = index && lookupTime(index, title, steamId)
+      const metadata = tags && lookupMetadata(tags, title, steamId)
       const psn = store === 'PSN' ? product : undefined
       const steam = store === 'Steam' ? product : !psn?.description ? await steamInfo(title, steamId).catch(() => undefined) : undefined
       return {
-        ...steam, ...psn, description: psn?.description || steam?.description,
+        ...steam, ...psn, ...metadata, description: psn?.description || steam?.description,
         screenshots: psn?.screenshots.length ? psn.screenshots : steam?.screenshots ?? [],
         times: times ?? undefined,
       }

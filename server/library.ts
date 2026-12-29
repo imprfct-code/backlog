@@ -18,8 +18,8 @@ import { indexImports, registerProgress } from './progress.ts'
 import { parsePsn } from './psn.ts'
 import { parseSteam } from './steam.ts'
 import { lookupTime, type TimeIndex, type TimeLoader } from './times.ts'
-import { removeFromTiers } from './tiers.ts'
-import { readWishlist, removeOwnedWish } from './wishlist.ts'
+import { readTiers, removeFromTiers } from './tiers.ts'
+import { clearWishAndDismissal, readWishlist } from './wishlist.ts'
 
 const reviewInput = z.strictObject({
   text: z.string().trim().min(1).max(4000),
@@ -131,7 +131,7 @@ function protectedGames(db: Database, userId: string) {
   return ids
 }
 
-export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoader) {
+export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS games (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -203,17 +203,18 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
     }
   }
 
-  function save(userId: string, game: Game) {
+  function save(userId: string, game: Game, previous?: Game) {
     upsert.run(userId, game.id, JSON.stringify(game))
-    removeOwnedWish(db, userId, game)
+    if (!previous || previous.title !== game.title || previous.platform !== game.platform) {
+      clearWishAndDismissal(db, userId, game)
+    }
   }
 
   function readLibrary(userId: string) {
     const games = list(userId)
     const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
-    const tier = db.prepare('SELECT share_id FROM tier_shares WHERE user_id = ?').get(userId)
     return {games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games),
-      shareId: tier?.share_id ?? null, sync: progress.status(userId)}
+      ...readTiers(db, userId), sync: progress.status(userId)}
   }
 
   app.get('/api/bootstrap', (req, res) => {
@@ -273,7 +274,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
         const updated = applyGameChanges(game, status === 'auto'
           ? { statusMode: 'auto' }
           : { status, statusMode: 'manual' })
-        save(userId, updated)
+        save(userId, updated, game)
         return updated
       })
     })
@@ -317,7 +318,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
         const error = duplicateMessage(userId, game)
         if (error) return error
       }
-      save(userId, game)
+      save(userId, game, previous)
       if (previous.review && !game.review) {
         db.prepare('DELETE FROM events WHERE user_id = ? AND game_id = ?').run(userId, game.id)
       }
@@ -366,9 +367,9 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
 
   app.get('/api/games/cleanup', requireUser, async (_req, res) => {
     const userId = res.locals.user.id
-    const index = await loadTimes()
+    const index = await load.times()
     const keep = protectedGames(db, userId)
-    const candidates = list(userId).filter(game => !keep.has(game.id) && rarelyPlayed(game, index?.times))
+    const candidates = list(userId).filter(game => !keep.has(game.id) && rarelyPlayed(game, index))
     res.json({ ids: candidates.map(game => game.id) })
   })
 
@@ -485,7 +486,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
       return
     }
 
-    const index = data.archive ? await loadTimes() : undefined
+    const index = data.archive ? await load.times() : undefined
     const result = db.transaction(() => {
       const now = Date.now()
       if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], now, now, userId, platform, syncId)) return
@@ -517,7 +518,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
         let game = mergeGame(platform, item, previous)
         if (!previous) {
           if (wished(game)) game.kept = true
-          if (data.archive && rarelyPlayed(game, index?.times)) {
+          if (data.archive && rarelyPlayed(game, index)) {
             game = changeGameVisibility(game, true)
             archived++
           } else added++
@@ -525,7 +526,7 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
           game.kept = true
           manual.delete(key)
         }
-        save(userId, game)
+        save(userId, game, previous)
         if (game.externalId) imported.set(game.externalId, game)
         if (game.psnPlayId) imported.set(game.psnPlayId, game)
       }

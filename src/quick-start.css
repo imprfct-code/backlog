@@ -1,5 +1,5 @@
 .quick-start {
-  width: min(1240px, 91%);
+  width: min(var(--screen), 91%);
   margin-inline: auto;
   min-height: clamp(256px, 22vw, 330px);
   display: flex;
@@ -19,10 +19,9 @@
 .guide-heading { gap: 22px; }
 .guide-heading button { color: #e1d3df; font-size: 13px; }
 .guide-copy button { pointer-events: auto; }
-.guide-copy h1 { margin: 10px 0; font-size: clamp(35px, 4vw, 54px); line-height: 1.05; letter-spacing: -.055em; }
-.guide-copy p { color: #f0dfeb; max-width: 46ch; font-size: 15px; line-height: 1.5; text-wrap: pretty; }
+.guide-copy h1 { margin: 10px 0; font: 400 clamp(38px, 4.5vw, 64px)/1 var(--display); }
 .guide-actions { gap: 12px; margin-top: 21px; flex-wrap: wrap; }
-.guide-actions .btn { min-height: 40px; font-size: 14px; }
+.guide-actions .btn { min-height: 42px; font: 400 22px/1 var(--display); }
 .guide-actions .btn span { display: flex; }
 .guide-actions .choose { padding: 8px; }
 .guide-heading button:hover, .starter-games button:is(:hover, :focus-visible) strong { color: var(--rose); }
@@ -37,8 +36,7 @@
 .guide-cases .case:nth-child(2) { transform: translate(26%, 4%) rotate(9deg); }
 .guide-cases .case:nth-child(3) { transform: translate(-24%, 6%) rotate(-12deg); }
 .starter-shelf { padding-top: 20px; }
-.starter-shelf p { color: var(--muted); margin-top: 32px; }
-.starter-shelf .link { display: inline-flex; }
+.starter-shelf .link { display: inline-flex; margin-top: 24px; }
 .starter-games { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
 .starter-games button {
   display: grid;
@@ -71,7 +69,10 @@
   .guide-cases { display: none; }
   .guide-heading { padding-right: 36px; }
   .guide-actions { gap: 9px; }
-  .guide-actions .btn { padding-inline: 10px; font-size: 13px; gap: 6px; }
-  .guide-copy p { font-size: 14px; }
+  .guide-actions .btn { padding-inline: 10px; font-size: 20px; gap: 6px; }
   .quick-start { padding-block: 22px 30px; }
+}
+@media (max-width: 560px) {
+  .quick-start { min-height: 0; padding-block: calc(var(--skyline, 130px) - 90px) 24px; }
+  .guide-heading { padding: 0; justify-content: space-between; }
 }

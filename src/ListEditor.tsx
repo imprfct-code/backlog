@@ -8,7 +8,7 @@ import { Dropdown, PlatformSelect } from './Dropdown'
 import { matchesTitle } from './games'
 import { ListCovers } from './ListBar'
 import { initials, listDataNotice, listGames, seriesByInitials, seriesOptions, setMembership, tagOptions, type ListLibrary } from './listGames'
-import { Cover, DialogContainer, PlatformIcon } from './ui'
+import { Cover, DialogContainer, MoreButton, PlatformIcon } from './ui'
 import type { ListPanel } from './useLists'
 
 type Props = {
@@ -273,7 +273,7 @@ function GameChoices({draft, library, members, showMembers, change}: {
             onClick={() => move(game.id, games[index + 1].id)}><ArrowDown size={16}/></button>
         </>}
       </div>)}
-      {games.length > shown && <button className="btn wide" onClick={() => setShown(shown + 50)}>Show more games</button>}
+      {games.length > shown && <MoreButton onClick={() => setShown(shown + 50)}/>}
     </div>
   </>
 }

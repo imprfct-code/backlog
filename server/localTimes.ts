@@ -6,8 +6,10 @@ import { recentTimes, type RecentCatalog } from './recentTimes.ts'
 import { normalizeTitle, type TimeData, type TimeIndex } from './times.ts'
 
 const dataset = 'https://raw.githubusercontent.com/johagan94/hltb-dataset-plugin/main/dataset/hltb_dataset.csv'
-const cache = 'data/hltb-2026-03-27.json'
-type Titles = Map<string, { year: string; times: GameTimes }[]>
+const cache = 'data/hltb-2026-03-27-v3.json'
+// Titles renamed since the historical snapshot, keyed by HowLongToBeat ID.
+const renamed = new Map([[155676, 'Hela: of Mice & Magic']])
+type Titles = Map<string, { year: string, times?: GameTimes, genres?: string, studio?: string }[]>
 
 function minutes(hours: string) {
   const value = Number(hours)
@@ -41,12 +43,18 @@ export async function fetchTitles(): Promise<Titles> {
         extra: minutes(row.main_plus_sides),
         complete: minutes(row.completionist),
       }
-      if (!times.id || !(times.main || times.extra || times.complete)) continue
+      const timed = times.main || times.extra || times.complete
+      if (!times.id || (!timed && !row.genres)) continue
       const key = normalizeTitle(row.name)
       if (!key) continue
-      const matches = index.get(key) ?? []
-      matches.push({ year: row.release_year, times })
-      index.set(key, matches)
+      const studio = row.developer?.split(',')[0].replace(/\s+/g, ' ').trim().slice(0, 100)
+      const entry = { year: row.release_year, times: timed ? times : undefined, genres: row.genres || undefined, studio }
+      const alias = renamed.get(times.id)
+      for (const name of alias ? [key, normalizeTitle(alias)] : [key]) {
+        const matches = index.get(name) ?? []
+        matches.push(entry)
+        index.set(name, matches)
+      }
     }
   })
   if (!index.size) throw new Error('Missing game times')
@@ -58,11 +66,22 @@ export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | u
 
   const index: TimeIndex = Object.create(null)
   const byId = new Map<number, GameTimes>()
+  const rows = recent?.tags.rows.slice() ?? []
+  const codes = new Map(recent?.tags.names.map((name, i) => [name, i]))
   for (const [key, entries] of titles ?? []) {
-    // A duplicate title must not fall through to the release-year match.
-    index[key] = entries.length === 1 ? entries[0].times : null
+    // Keep ambiguous titles out of the genre fallback, including console editions.
+    if (entries.length === 1 && entries[0].genres) {
+      const genres = entries[0].genres.split(',').map(name => name.trim()).filter(Boolean)
+      const ids = genres.map(genre => {
+        if (!codes.has(genre)) codes.set(genre, codes.size)
+        return codes.get(genre)
+      })
+      if (ids.length) rows.push(['genres:' + key, ids.join(','), entries[0].studio].join('\t'))
+    }
     for (const { year, times } of entries) {
+      if (!times) continue
       byId.set(times.id, times)
+      index[key] = key in index ? null : times
       const dated = key + ':' + year
       index[dated] = dated in index ? null : times
     }
@@ -76,13 +95,14 @@ export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | u
       complete: fresh.complete ?? previous.complete,
     } : fresh
   }
-  return { times: index, tags: recent?.tags }
+  const tags = rows.length ? {names: [...codes.keys()], rows: rows.sort()} : undefined
+  return { times: index, tags, discovery: recent?.discovery }
 }
 
 let loading: Promise<Titles | undefined> | undefined
 let cached: { titles?: Titles; recent?: RecentCatalog; index?: TimeData } | undefined
 
-export async function loadLocalTimes() {
+async function loadIndex() {
   loading ??= loadTitles().catch(() => {
     loading = undefined
     return undefined
@@ -92,4 +112,10 @@ export async function loadLocalTimes() {
     cached = { titles, recent, index: indexTimes(titles, recent) }
   }
   return cached.index
+}
+
+export const loadLocalTimes = {
+  times: async () => (await loadIndex())?.times,
+  tags: async () => (await loadIndex())?.tags,
+  discovery: async () => (await recentTimes())?.discovery,
 }
