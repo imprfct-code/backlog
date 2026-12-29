@@ -3,6 +3,7 @@ import {
   Dices, Hourglass, LibraryBig, ListOrdered, Menu, Plus,
 } from 'lucide-react'
 import { Avatar } from './Avatar'
+import { Notifications } from './Notifications'
 import { ActiveMark } from './ui'
 import type { User } from '../shared'
 
@@ -65,6 +66,7 @@ export function TopBar({page, showPickers, user, navigate, open, preload}: Props
         </button>)}
       </nav>
       <div className="play-menu">
+        {user && <Notifications key={user.id}/>}
         <button className="mobile-more" aria-label="More" aria-haspopup="dialog" onClick={() => open('menu')}>
           <Menu size={22}/>
         </button>

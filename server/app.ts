@@ -3,10 +3,11 @@ import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
 import { registerBackground } from './background.ts'
 import { registerWishlist } from './wishlist.ts'
-import { registerPrices } from './prices.ts'
+import { registerPrices, registerRegions } from './prices.ts'
 import { registerGameInfo } from './gameInfo.ts'
 import { registerLibrary } from './library.ts'
 import { registerLists } from './lists.ts'
+import { registerNotifications } from './notifications.ts'
 import { registerProfileAvatar } from './profileAvatar.ts'
 import { registerProfiles } from './profiles.ts'
 import { registerPlan } from './plan.ts'
@@ -60,10 +61,12 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   app.use('/api', express.json())
 
   registerAuth(app, db)
-  const syncNext = registerLibrary(app, db, loadTimes)
+  const regions = registerRegions(app, db)
+  const syncLibrary = registerLibrary(app, db, loadTimes)
+  registerNotifications(app, db)
   registerLists(app, db)
   registerWishlist(app, db)
-  registerPrices(app, db)
+  const checkWishes = registerPrices(app, db, regions)
   registerBackground(app, db)
   registerProfileAvatar(app, db)
   registerPlan(app, db)
@@ -80,5 +83,9 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
     else res.status(500).json({ error: 'Something went wrong. Try again.' })
   }
   app.use(handleError)
+  async function syncNext() {
+    const next = await syncLibrary()
+    return Math.min(next, await checkWishes())
+  }
   return {app, syncNext}
 }

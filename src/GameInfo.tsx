@@ -6,7 +6,7 @@ import { catalogId } from '../catalog'
 import type { GameInfo as Details, GameTimes } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
-import { ArtworkImage, Cover, Modal } from './ui'
+import { ArtworkImage, Cover, CoverPlaceholder, Modal } from './ui'
 import './game-info.css'
 
 type Title = {
@@ -66,17 +66,37 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
   </div>
 }
 
+function gameInfoPath(game: Title) {
+  const store = game.platform === 'PSN' ? 'PSN' : 'Steam'
+  const steamId = (game.platform === 'Steam' && game.externalId) || game.appId ||
+    game.cover.match(/\.steamstatic\.com\/.*?apps\/(\d+)\//)?.[1] || catalogId(game)
+  const query = new URLSearchParams({title: game.title, store})
+  if (steamId && /^[1-9]\d{0,9}$/.test(String(steamId))) query.set('steamId', String(steamId))
+  return '/api/game-info?' + query
+}
+
+export function StoreCover({game, onFound}: {
+  game: Title
+  onFound?: (cover: string) => void
+}) {
+  const [cover, setCover] = useState('')
+  if (game.cover || cover) return <Cover game={{title: game.title, cover: game.cover || cover}}/>
+  return <CoverPlaceholder title={game.title} find={() => {
+    api<Details>(gameInfoPath(game)).then(info => {
+      if (!info.cover) return
+      setCover(info.cover)
+      onFound?.(info.cover)
+    }).catch(() => {})
+  }}/>
+}
+
 export function GameInfo({game, times, children, notes, storeLinks}: {
   game: Title, times?: GameTimes, children?: ReactNode, notes?: ReactNode, storeLinks?: ReactNode
 }) {
   const [info, setInfo] = useState<Details>()
   const [attempt, setAttempt] = useState(0)
   const store = game.platform === 'PSN' ? 'PSN' : 'Steam'
-  const steamId = (game.platform === 'Steam' && game.externalId) || game.appId ||
-    game.cover.match(/\.steamstatic\.com\/.*?apps\/(\d+)\//)?.[1] || catalogId(game)
-  const query = new URLSearchParams({title: game.title, store})
-  if (steamId && /^[1-9]\d{0,9}$/.test(String(steamId))) query.set('steamId', String(steamId))
-  const url = '/api/game-info?' + query
+  const url = gameInfoPath(game)
   useEffect(() => {
     let active = true
     setInfo(undefined)

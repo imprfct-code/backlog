@@ -70,6 +70,12 @@ export type Review = {
 }
 
 export type FeedReview = {
+  id: string
+  likes: number
+  comments: number
+  liked: boolean
+  mine: boolean
+  signedIn: boolean
   title: string
   cover: string
   platform: Platform
@@ -79,6 +85,30 @@ export type FeedReview = {
   rating: number
   updatedAt: number
 }
+
+export type ReviewComment = {
+  id: number
+  author: string
+  username: string
+  text: string
+  createdAt: number
+  canDelete: boolean
+}
+
+export type ReviewThread = {review: FeedReview, comments: ReviewComment[]}
+
+export type InboxItem = {
+  id: number
+  title: string
+  createdAt: number
+  seen: boolean
+  body: string | null
+} & (
+  | {kind: 'like' | 'comment', actor: string, gameId: string}
+  | {kind: 'sale' | 'release'}
+)
+
+export type Inbox = {items: InboxItem[], unread: number, more: boolean}
 
 export type GameInput = {
   title: string

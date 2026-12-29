@@ -17,6 +17,7 @@ const storeItem = z.object({
   is_free: z.boolean().optional(),
   best_purchase_option: z.object({
     formatted_final_price: z.string(),
+    final_price_in_cents: z.coerce.number().nonnegative().optional(),
     formatted_original_price: z.string().optional(),
     discount_pct: z.int().min(0).max(100).optional(),
     hide_discount_pct_for_compliance: z.boolean().optional(),

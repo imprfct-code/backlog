@@ -1,11 +1,13 @@
 import { guestBoard, guestKey } from './guestTiers'
 import { Skeleton } from './Skeleton'
 import * as motion from 'motion/react-m'
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useTierDrag } from './useTierDrag'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Eye, EyeOff, Globe, Lock, Pencil, Plus, RotateCcw, Search, Trash2, Undo2, X } from 'lucide-react'
 import { statuses, withoutGames, type Game, type Source, type TierRow } from '../shared'
 import { customGameLimit, tierKey, tierLibrary, type TierBoard, type TierGame } from '../tiers'
-import { GameInfo, GameLink } from './GameInfo'
+import { GameInfo, GameLink, StoreCover } from './GameInfo'
 import { searchStore, StorePicker } from './StoreSearch'
 import type { Wish } from '../wishlist'
 import { api } from './api'
@@ -28,7 +30,6 @@ type PublicBoard = {
   username: string
   rows: { label: string; games: Pick<TierGame, 'title' | 'cover' | 'platform'>[] }[]
 }
-type Drop = { tier: number; before?: string }
 
 const filters = [
   { value: '', label: 'All games' },
@@ -41,6 +42,15 @@ let pendingSave = Promise.resolve()
 
 function gameLabel(game: Pick<TierGame, 'title' | 'platform'>) {
   return game.platform ? game.title + ' (' + game.platform + ')' : game.title
+}
+
+function placeGame(rows: TierRow[], id: string, tier: number, before?: string) {
+  return rows.map((row, index) => {
+    if (tier !== index && !row.ids.includes(id)) return row
+    const ids = row.ids.filter(value => value !== id)
+    if (tier === index) ids.splice(before ? ids.indexOf(before) : ids.length, 0, id)
+    return {...row, ids}
+  })
 }
 
 async function loadBoard(guest: boolean): Promise<SavedBoard> {
@@ -64,9 +74,10 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(72)
   const [expanded, setExpanded] = useState(false)
-  const [drop, setDrop] = useState<Drop>()
-  const dragging = useRef('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const {drag, ghost, begin, suppressClick} = useTierDrag()
   const tray = useRef<HTMLDivElement>(null)
+  const foundCovers = useRef(new Map<string, string>())
 
   useEffect(() => {
     let active = true
@@ -84,7 +95,12 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
     return () => { active = false }
   }, [guest, retry, onVisibility])
 
-  function save(next: TierBoard) {
+  function save(board: TierBoard) {
+    const custom = board.custom.map(game => {
+      const cover = foundCovers.current.get(game.id)
+      return cover && !game.cover ? {...game, cover} : game
+    })
+    const next = {...board, custom}
     setSaved(next)
     setError('')
     if (guest) {
@@ -187,67 +203,46 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
     if (id === before || (tier === -1 && !ranked.has(id))) return
     const current = visibleRows[tier]?.ids.indexOf(id) ?? -1
     if (current >= 0 && visibleRows[tier].ids[current + 1] === before) return
-    edit(rows.map((row, index) => {
-      const ids = row.ids.filter(value => value !== id)
-      if (tier === index) ids.splice(before ? ids.indexOf(before) : ids.length, 0, id)
-      return { ...row, ids }
-    }))
+    edit(placeGame(rows, id, tier, before))
   }
 
-  function endDrag() {
-    setDrop(undefined)
-    dragging.current = ''
-  }
+  const dragged = drag && library.get(drag.id)
+  const drop = drag?.target
+  const preview = dragged && drop ? placeGame(visibleRows, dragged.id, drop.tier, drop.before) : visibleRows
 
-  function target(event: DragEvent, tier: number): Drop {
-    const item = (event.target as Element).closest<HTMLElement>('[data-game]')
-    if (!item || tier < 0) return { tier }
-    const box = item.getBoundingClientRect()
-    const ids = visibleRows[tier].ids
-    const index = ids.indexOf(item.dataset.game!)
-    return { tier, before: ids[index + Number(event.clientX > box.left + box.width / 2)] }
-  }
-
-  function zone(tier: number) {
-    return {
-      'data-over': drop?.tier === tier,
-      onDragOver(event: DragEvent) {
-        if (!dragging.current) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'move'
-        const next = target(event, tier)
-        if (drop?.tier !== tier || drop.before !== next.before) setDrop(next)
-      },
-      onDragLeave(event: DragEvent) {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(undefined)
-      },
-      onDrop(event: DragEvent) {
-        event.preventDefault()
-        if (dragging.current) move(dragging.current, tier, target(event, tier).before)
-        endDrag()
-      },
-    }
-  }
-
-  function tile(game: TierGame) {
+  function tile(game: TierGame, inRow = false) {
     const title = gameLabel(game)
+    if (inRow && dragged === game && drop) {
+      return <span key="target" className="tier-game tier-target" aria-hidden="true"><StoreCover game={game}/></span>
+    }
     return (
-      <motion.button key={game.id} layoutId={'tier-' + game.id} className="tier-game" title={title} aria-label={(game.hidden ? 'Restore ' : 'Rank ') + title}
-        data-game={game.id} data-before={drop?.before === game.id} draggable={!game.hidden} aria-haspopup="dialog"
-        onClick={() => setSelectedId(game.id)} onDragEndCapture={endDrag}
-        onDragStartCapture={event => {
-          if (game.hidden) return event.preventDefault()
-          dragging.current = game.id
-          event.dataTransfer.effectAllowed = 'move'
-          event.dataTransfer.setData('text/plain', game.id)
-        }}>
-        <Cover game={game}/>
+      <motion.button key={game.id} layout="position" layoutId={'tier-' + game.id} className="tier-game" title={title}
+        aria-label={(game.hidden ? 'Restore ' : 'Rank ') + title} aria-haspopup="dialog"
+        data-game={game.id} data-source={dragged === game} data-hidden={game.hidden}
+        draggable={false} onDragStart={event => event.preventDefault()}
+        onPointerDown={event => { if (!game.hidden) begin(event, game.id, move) }}
+        onClick={() => setSelectedId(game.id)}>
+        <StoreCover game={game} onFound={cover => {
+          if (game.custom) foundCovers.current.set(game.custom.id, cover)
+        }}/>
       </motion.button>
     )
   }
 
   return (
-    <section className="tiers">
+    <section className="tiers" data-dragging={!!drag}
+      onPointerDownCapture={() => { suppressClick.current = false }}
+      onClickCapture={event => {
+        if (!suppressClick.current || !event.detail) return
+        event.stopPropagation()
+        event.preventDefault()
+      }}>
+      {createPortal(<div ref={ghost} className="tier-ghost" aria-hidden="true">
+        {dragged && <>
+          <div className="tier-game"><StoreCover key={dragged.id} game={dragged}/></div>
+          {drop && <span>{drop.tier < 0 ? 'Unranked' : preview[drop.tier].label + ' · ' + (preview[drop.tier].ids.indexOf(dragged.id) + 1)}</span>}
+        </>}
+      </div>, document.body)}
       <div className="tier-top row">
         <span className="muted">{guest ? 'Guest rankings stay on this device.' : shareId
           ? local ? 'This link only works on this device.' : 'Share the address in your browser.'
@@ -267,8 +262,8 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
       <div className="tier-layout">
         <div>
           <div className="tier-board">
-            {visibleRows.map((row, index) => (
-              <div key={index} className="tier-rank" {...zone(index)}>
+            {preview.map((row, index) => (
+              <div key={index} className="tier-rank" data-tier={index} data-over={drop?.tier === index}>
                 <div className="tier-name">
                   <button className="tier-label" title="Edit tier" aria-label={'Edit tier ' + row.label}
                     data-long={row.label.length > 2} disabled={editing === index} onClick={() => setEditing(index)}>
@@ -281,7 +276,7 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
                     } : undefined}/>}
                 </div>
                 <div className="tier-slots" role="group" aria-label={row.label + ' tier'}>
-                  {row.ids.map(id => tile(library.get(id)!))}
+                  {row.ids.map(id => tile(library.get(id)!, true))}
                 </div>
               </div>
             ))}
@@ -291,7 +286,7 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
             <button className="tier-action" onClick={() => setEditing(rows.length)}><Plus size={15}/>Add tier</button>
           )}
         </div>
-        <div className="tier-pool" data-expanded={expanded} {...(!showHidden && zone(-1))}>
+        <div className="tier-pool" data-expanded={expanded} data-tier={showHidden ? undefined : -1} data-over={drop?.tier === -1}>
           <div className="row">
             <div className="tier-pool-title">
               <h3>{showHidden ? 'Hidden' : 'Unranked'}</h3><span className="muted">{pool.length}</span>
@@ -301,12 +296,16 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
                   tray.current?.scrollTo(0, 0)
                 }}><ChevronDown size={16}/></button>}
             </div>
+            <button className="icon-btn tier-find" aria-label="Search and filter games" aria-expanded={searchOpen}
+              aria-controls="tier-tools" onClick={() => setSearchOpen(!searchOpen)}>
+              {searchOpen ? <X size={17}/> : <Search size={17}/>}
+            </button>
             {(query || filter) && <button className="tier-action" aria-label="Clear filters" onClick={() => filterPool('', '')}>
               Clear<span> filters</span>
             </button>}
             <button className="tier-action" aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus size={15}/>Add game</button>
           </div>
-          <div className="tier-tools">
+          <div id="tier-tools" className="tier-tools" data-open={searchOpen}>
             <div className="search">
               <Search size={15}/>
               <input type="search" enterKeyHint="search" aria-label={showHidden ? 'Search hidden games' : 'Search unranked games'} placeholder="Search" value={query}
@@ -318,13 +317,16 @@ export function TierList({ games, guest, adding, setAdding, signIn, onVisibility
               onChange={value => filterPool(query, value)}/>
           </div>
           <motion.div layoutScroll id="tier-tray" className="tier-scroll" ref={tray} role="region" aria-label={showHidden ? 'Hidden games' : 'Unranked games'} tabIndex={0}>
-            <div className="tier-games">{pool.slice(0, limit).map(tile)}</div>
+            <div className="tier-games">{pool.slice(0, limit).map(game => tile(game))}</div>
             {pool.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 72)}>Show more</button>}
             {!pool.length && <p className="muted">
               {showHidden && !hiddenCount ? 'No hidden games.' : filter || query ? 'No matching games.' :
                 total ? 'All games ranked.' : 'Add a game to start ranking.'}
             </p>}
           </motion.div>
+          {!showHidden && pool.length > 0 && <p className="tier-hint muted">
+            {expanded ? 'Hold a cover to drag it' : 'Drag a cover into a tier'} or tap to choose.
+          </p>}
         </div>
       </div>
 
@@ -393,11 +395,14 @@ function AddTierGame({initial, groups, atLimit, add, close}: AddProps) {
   return <Modal close={close}>
     <form className="stack tier-custom" onSubmit={event => {
       event.preventDefault()
-      if (title && !full) add(title, '')
+      if (title && !full && !busy) {
+        const match = results.find(game => tierKey(game.title) === tierKey(title))
+        add(title, match?.cover ?? '')
+      }
     }}>
       <h2 id="dialog-title">Add to tier list</h2>
       <label className="field">Game title
-        <input autoFocus required maxLength={256} placeholder="Mirror’s Edge" value={text} readOnly={busy}
+        <input autoFocus={matchMedia('(pointer: fine)').matches} required maxLength={256} placeholder="Mirror’s Edge" value={text} readOnly={busy}
           onChange={event => { setText(event.target.value); setResults([]); setMessage('') }}/>
       </label>
       {existing ? <p className="muted">{existing.hidden ? 'This game is hidden from your tier list.' : 'This game is already on your list.'}</p> :
@@ -417,9 +422,9 @@ function AddTierGame({initial, groups, atLimit, add, close}: AddProps) {
               </button>
             ))}
           </div>}
-          <p className="muted">Pick a cover or add just the title. Custom games stay out of your library.</p>
+          <p className="muted">Pick a cover or add by title to find one automatically. Custom games stay out of your library.</p>
         </>}
-      <button className="btn primary" disabled={!title || full}>{existing ? 'Open game' : 'Add without cover'}</button>
+      <button className="btn primary" disabled={!title || full || busy}>{existing ? 'Open game' : 'Add by title'}</button>
     </form>
   </Modal>
 }
@@ -614,9 +619,9 @@ export function PublicTierList({ id }: { id: string }) {
               <div className="tier-rank" key={index}>
                 <h2 className="tier-label" data-long={row.label.length > 2}>{row.label}</h2>
                 <div className="tier-slots">
-                  {row.games.map((game, position) => (
-                    <figure key={position} aria-label={gameLabel(game)} title={gameLabel(game)}>
-                      <GameLink className="tier-game" game={game}><Cover game={game}/></GameLink>
+                  {row.games.map(game => (
+                    <figure key={game.title} aria-label={gameLabel(game)} title={gameLabel(game)}>
+                      <GameLink className="tier-game" game={game}><StoreCover game={game}/></GameLink>
                       <figcaption>{game.title}{game.platform && <span>{game.platform}</span>}</figcaption>
                     </figure>
                   ))}

@@ -5,6 +5,7 @@ import {
   blockKinds, blockLimit, defaultProfile, externalLink, highlights, mediaIds, profileSections,
   profileWidgets, psnLink, scenes, steamLink, showcaseLimit, type PlayerProfile, type ProfileSettings,
 } from '../profile.ts'
+import { registerReviews } from './reviews.ts'
 import { registerProfileMedia } from './profileMedia.ts'
 import { resolveStatus, usernamePattern, type Game } from '../shared.ts'
 import { requireUser } from './auth.ts'
@@ -69,19 +70,7 @@ export function registerProfiles(app: Express, db: Database, topTier: (username:
     )
   `)
   const media = registerProfileMedia(app, db)
-  const reviews = `
-    SELECT json_extract(game, '$.title') AS title,
-           json_extract(game, '$.cover') AS cover,
-           json_extract(game, '$.platform') AS platform,
-           users.name AS author, users.username,
-           json_extract(game, '$.review.text') AS text,
-           json_extract(game, '$.review.rating') AS rating,
-           json_extract(game, '$.review.updatedAt') AS updatedAt
-    FROM visible_games JOIN users ON users.id = visible_games.user_id
-    WHERE json_extract(game, '$.review.isPublic') = 1`
-  const recent = ' ORDER BY updatedAt DESC, game_rowid DESC'
-  const feed = db.prepare(reviews + recent + ' LIMIT 50')
-  const byPlayer = db.prepare(reviews + ' AND users.id = ?' + recent)
+  const byPlayer = registerReviews(app, db)
   const find = db.prepare(`
     SELECT users.id, users.username, users.name, profiles.settings, profiles.avatar, profiles.revision,
            tier_shares.share_id IS NOT NULL AS hasTier
@@ -97,15 +86,11 @@ export function registerProfiles(app: Express, db: Database, topTier: (username:
   `)
   const visible = db.prepare('SELECT game FROM visible_games WHERE user_id = ? ORDER BY game_rowid DESC')
 
-  app.get('/api/feed', (_req, res) => {
-    res.json({reviews: feed.all()})
-  })
-
   app.get('/api/public/profiles/:username', (req, res) => {
     const username = String(req.params.username).toLowerCase()
     const player = usernamePattern.test(username) && find.get(username)
     const owner = player && player.id === res.locals.user?.id
-    const reviews = player ? byPlayer.all(player.id as string) : []
+    const reviews = player ? byPlayer(String(player.id), res.locals.user?.id ?? null) : []
     if (!player || (!owner && !player.settings && !player.hasTier && !reviews.length)) {
       res.status(404).json({error: 'Profile not found.'})
       return

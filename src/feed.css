@@ -46,12 +46,12 @@
 .feed-review {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   column-gap: 20px;
   align-items: start;
   margin-bottom: 24px;
 }
-.feed-review .poster { grid-row: 1 / 3; }
+.feed-review .poster { grid-row: 1 / 4; }
 .feed-review p { white-space: pre-wrap; }
 .feed-stars { display: inline-flex; color: var(--rose); gap: 2px; }
 .feed-review .placeholder { font-size: 0; gap: 0; }
@@ -102,4 +102,27 @@
   .feed-byline a { display: inline-flex; align-items: center; min-height: 34px; font-size: 14px; }
   .feed .feed-review p { font-size: 15px; }
   .feed .feed-review + .feed-review { padding-top: 20px; border-top: 1px solid var(--line); }
+}
+
+.review-actions { grid-column: 2; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.review-actions > .row { gap: 19px; margin-top: 4px; color: #c2b8cc; }
+.review-actions > .row .row { gap: 6px; text-decoration: none; color: inherit; min-height: 34px; }
+.review-actions > .row :is(a:hover, button:hover, [aria-pressed=true]) { color: var(--rose); }
+.review-comments { display: grid; gap: 12px; margin: 8px 0; max-width: 66ch; }
+.review-comments > div { padding-left: 14px; border-left: 2px solid #44364e; }
+.review-comments .row { flex-wrap: wrap; gap: 3px 9px; }
+.review-comments a { text-decoration: none; font-weight: 550; }
+.review-comments a:hover { text-decoration: underline; }
+.review-comments time { color: var(--muted); font-size: 12px; }
+.review-comments [dir=auto]:not(a) { white-space: pre-wrap; margin-top: 3px; font-size: 14px; }
+.review-comments form { position: relative; }
+.review-comments textarea { padding-right: 46px; }
+.review-comments form button { position: absolute; right: 2px; bottom: 2px; width: 40px; height: 40px; color: var(--rose); }
+.review-comments > button { justify-self: start; }
+@container (max-width: 540px) {
+  .review-actions { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .review-actions > .row .row, .review-comments button { min-height: 44px; }
+  .review-comments textarea { font-size: 16px; }
 }

@@ -5,11 +5,12 @@ export type StoreSettings = { country: string | null, regions: Regions }
 
 export type StorePrice = {
   current: string
+  amount: number
   sale?: { original: string, percent: number }
   url: string
 }
 
-export type GamePrices = Partial<Record<Source, StorePrice>> & { upcoming?: boolean, failed?: boolean }
+export type GamePrices = Partial<Record<Source, StorePrice>> & { upcoming?: boolean, release?: number, failed?: boolean }
 export const priceBatchSize = 6
 
 export const steamCountries = (

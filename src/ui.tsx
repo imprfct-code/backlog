@@ -111,12 +111,18 @@ export function ArtworkImage(props: ComponentProps<'img'>) {
     onLoad={event => event.currentTarget.removeAttribute('data-pending')}/>
 }
 
+export function CoverPlaceholder({title, find}: {title: string, find?: () => void}) {
+  return <motion.span className="placeholder" viewport={{once: true}} onViewportEnter={find}>
+    <Gamepad2 size={28}/><span>{title}</span>
+  </motion.span>
+}
+
 export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
   const [missing, setMissing] = useState('')
   if (!game.cover || missing === game.cover) {
     const id = game.cover.match(/steamstatic\.com\/store_item_assets\/steam\/apps\/(\d+)\/library_600x900\.jpg$/)?.[1]
     if (id) return <SteamHeader appId={id} title={game.title}/>
-    return <span className="placeholder"><Gamepad2 size={28}/>{game.title}</span>
+    return <CoverPlaceholder title={game.title}/>
   }
   return <ArtworkImage src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
 }
@@ -130,7 +136,7 @@ export function GameStatus({status, iconOnly = false}: {status: Status, iconOnly
 
 function SteamHeader({appId, title}: {appId: string, title: string}) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <span className="placeholder"><Gamepad2 size={28}/>{title}</span>
+  if (failed) return <CoverPlaceholder title={title}/>
   const url = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + appId + '/header.jpg'
   return <span className="steam-header">
     <img src={url} alt="" onError={() => setFailed(true)}/>

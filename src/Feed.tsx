@@ -2,10 +2,11 @@ import { Skeleton } from './Skeleton'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Clock3, Star } from 'lucide-react'
 import { catalog, catalogId } from '../catalog'
-import type { CatalogGame, FeedReview, Game, GameTimes } from '../shared'
+import type { CatalogGame, FeedReview, Game, GameTimes, ReviewComment } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
 import { GameLink } from './GameInfo'
+import { ReviewActions } from './ReviewActions'
 import { ArtworkImage, Cover } from './ui'
 import './feed.css'
 
@@ -34,7 +35,7 @@ const picks = [
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
 
-export function Review({ review, byline = true }: { review: FeedReview, byline?: boolean }) {
+export function Review({ review, byline = true, comments }: { review: FeedReview, byline?: boolean, comments?: ReviewComment[] }) {
   const text = useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState(false)
@@ -66,6 +67,7 @@ export function Review({ review, byline = true }: { review: FeedReview, byline?:
           if (expanded) text.current?.scrollIntoView({block: 'start'})
           setExpanded(!expanded)
         }}>{expanded ? 'Show less' : 'Read more'}</button>}
+      <ReviewActions review={review} initial={comments}/>
     </article>
   )
 }
@@ -99,8 +101,8 @@ function Community({ guest, openLibrary, hidden }: Pick<Props, 'guest' | 'openLi
   return (
     <section>
       <h2>Community reviews</h2>
-      {included.slice(0, visible).map((review, index) =>
-        <Review key={index} review={review}/>
+      {included.slice(0, visible).map(review =>
+        <Review key={review.id} review={review}/>
       )}
       {visible < included.length && <button className="link" onClick={() => setVisible(visible + 5)}>More reviews</button>}
     </section>

@@ -318,6 +318,9 @@ export function registerLibrary(app: Express, db: Database, loadTimes: TimeLoade
         if (error) return error
       }
       save(userId, game)
+      if (previous.review && !game.review) {
+        db.prepare('DELETE FROM events WHERE user_id = ? AND game_id = ?').run(userId, game.id)
+      }
       if (game.status === 'Continuous' && previous.status !== 'Continuous') {
         removeFromPlan(db, userId, new Set([game.id]))
       }

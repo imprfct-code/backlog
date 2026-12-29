@@ -1,19 +1,19 @@
 import { Skeleton } from './Skeleton'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BookmarkPlus, CalendarDays, Dices, Globe, LibraryBig, Plus, Search, X } from 'lucide-react'
+import { ArrowDownUp, ArrowRight, BookmarkPlus, CalendarDays, Dices, Globe, LibraryBig, Plus, Search, X } from 'lucide-react'
 import { catalog } from '../catalog'
 import type { Game, Platform } from '../shared'
 import { upcoming } from '../upcoming'
 import { lookup, sameGame, type Wish } from '../wishlist'
 import type { Source } from './Connections'
-import { PlatformSelect } from './Dropdown'
+import { Dropdown, PlatformSelect } from './Dropdown'
 import { matchesTitle } from './games'
 import { searchStore, StorePicker } from './StoreSearch'
-import { GameInfo, GameLink } from './GameInfo'
+import { GameInfo, GameLink, StoreCover } from './GameInfo'
 import { StoreRegions } from './StoreRegions'
 import type { RegionControl } from './useStoreRegions'
 import { storeLinks, usePrices } from './WishPrices'
-import { Cover, Modal } from './ui'
+import { Modal } from './ui'
 import './wishlist.css'
 
 type Props = {
@@ -28,6 +28,36 @@ type Props = {
 
 const released: Wish[] = catalog.map(({appId, title, cover, genre}) => ({appId, title, cover, genre}))
 const date = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeZone: 'UTC'})
+const sortKey = 'backlog.wishlist.sort'
+const sorts = [
+  {value: 'new', label: 'Recently added'},
+  {value: 'old', label: 'Oldest added'},
+  {value: 'title', label: 'Title A–Z'},
+  {value: 'discount', label: 'Biggest discount'},
+  {value: 'release', label: 'Releasing soon'},
+  {value: 'steam-low', label: 'Steam price ↑', hint: 'Low to high'},
+  {value: 'steam-high', label: 'Steam price ↓', hint: 'High to low'},
+  {value: 'psn-low', label: 'PSN price ↑', hint: 'Low to high'},
+  {value: 'psn-high', label: 'PSN price ↓', hint: 'High to low'},
+]
+
+function sortedWishes(items: Wish[], sort: string, prices: ReturnType<typeof usePrices>['get']) {
+  if (sort === 'new') return items
+  if (sort === 'old') return items.toReversed()
+  if (sort === 'title') return items.toSorted((a, b) => a.title.localeCompare(b.title, 'en', {numeric: true}))
+  function rank(item: Wish) {
+    const offers = prices(item)
+    if (sort === 'discount') return -Math.max(offers?.Steam?.sale?.percent ?? 0, offers?.PSN?.sale?.percent ?? 0)
+    if (sort === 'release') {
+      const release = offers?.release ?? Date.parse(item.release ?? '') / 1000
+      return offers?.upcoming !== false && release > Date.now() / 1000 ? release : Infinity
+    }
+    const amount = offers?.[sort.startsWith('steam') ? 'Steam' : 'PSN']?.amount
+    if (amount === undefined) return Infinity
+    return sort.endsWith('high') ? -amount : amount
+  }
+  return items.map(item => ({item, rank: rank(item)})).sort((a, b) => a.rank - b.rank).map(entry => entry.item)
+}
 
 function releaseDate(release?: string) {
   if (!release || !/^\d{4}-\d\d-\d\d$/.test(release)) return release
@@ -81,6 +111,14 @@ function matchingGames(query: string, wishlist: Wish[], store: Source, matches: 
 export default function Wishlist({games, hidden, wishlist, regions, change, acquire, edit}: Props) {
   const [text, setText] = useState('')
   const [store, setStore] = useState<Source>('Steam')
+  const [sort, setSort] = useState(() => {
+    try {
+      const saved = localStorage.getItem(sortKey)
+      return sorts.find(option => option.value === saved) ?? sorts[0]
+    } catch {
+      return sorts[0]
+    }
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [moving, setMoving] = useState<{wish: Wish, platform?: Platform}>()
@@ -91,6 +129,18 @@ export default function Wishlist({games, hidden, wishlist, regions, change, acqu
   const regionLabel = countries && (countries.Steam === countries.PSN ? countries.Steam : countries.Steam + ' / ' + countries.PSN)
   const regionTitle = countries ? 'Steam · ' + countries.Steam + '   PSN · ' + countries.PSN : 'Store regions'
   const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    function revealWish() {
+      if (!location.hash.startsWith('#wish-')) return
+      let id: string
+      try { id = decodeURIComponent(location.hash.slice(1)) } catch { return }
+      setText('')
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({block: 'center'}))
+    }
+    revealWish()
+    window.addEventListener('hashchange', revealWish)
+    return () => window.removeEventListener('hashchange', revealWish)
+  }, [])
   const title = text.trim()
   const term = title.toLowerCase()
   const {result, retry} = useStoreSearch(term, store)
@@ -162,8 +212,8 @@ export default function Wishlist({games, hidden, wishlist, regions, change, acqu
         const links = storeLinks(prices)
         const inLibrary = owned(item)
         const release = prices?.upcoming === false ? undefined : releaseDate(item.release)
-        return <article className="wish" key={item.appId ?? item.title}>
-          <GameLink game={item} className="poster" storeLinks={links}><Cover game={item}/></GameLink>
+        return <article className="wish" key={item.appId ?? item.title} id={wish ? 'wish-' + wish.title : undefined}>
+          <GameLink game={item} className="poster" storeLinks={links}><StoreCover game={item}/></GameLink>
           <div>
             <h3 dir="auto"><GameLink game={item} storeLinks={links}>{item.title}</GameLink></h3>
             {release ? <p className="wish-date muted">
@@ -208,6 +258,13 @@ export default function Wishlist({games, hidden, wishlist, regions, change, acqu
         </div>
         <StorePicker value={store} onChange={setStore}/>
         <div className="wish-tools row push">
+          {!term && wishlist.length > 1 && <Dropdown label="Sort wishlist" className="wish-sort" options={sorts}
+            value={sort.value} onChange={value => {
+              setSort(sorts.find(option => option.value === value) ?? sorts[0])
+              try { localStorage.setItem(sortKey, value) } catch { return }
+            }}>
+            <ArrowDownUp size={16}/><span>{sort.value === 'new' ? 'Sort' : sort.label}</span>
+          </Dropdown>}
           {!term && playable.length > 0 && <button className="btn" disabled={busy} onClick={pick}
             aria-label="Pick a game from wishlist" title="Pick a game from wishlist" aria-haspopup="dialog">
             <Dices size={17}/><span>Pick for me</span>
@@ -235,7 +292,7 @@ export default function Wishlist({games, hidden, wishlist, regions, change, acqu
             <Plus size={16}/><span>Add “<bdi>{title}</bdi>” manually</span>
           </button>}
       </section> : <>
-        {wishlist.length > 0 ? shelf(wishlist) : <p className="muted">
+        {wishlist.length > 0 ? shelf(sortedWishes(wishlist, sort.value, pricing.get)) : <p className="muted">
           {coming.length || available.length ? 'Search for a game or save one below.' : 'Search for a game to add it to your wishlist.'}
         </p>}
         {coming.length > 0 && <section><h2>Upcoming games</h2>{shelf(coming)}</section>}
@@ -255,7 +312,7 @@ export default function Wishlist({games, hidden, wishlist, regions, change, acqu
       {moving && <Modal close={cancelMove}>
         <div className="stack wish-move" aria-busy={busy}>
           <div className="row">
-            <span className="small-cover" aria-hidden="true"><Cover game={moving.wish}/></span>
+            <span className="small-cover" aria-hidden="true"><StoreCover game={moving.wish}/></span>
             <div>
               <h2 id="dialog-title">Move to library</h2>
               <p dir="auto">{moving.wish.title}</p>

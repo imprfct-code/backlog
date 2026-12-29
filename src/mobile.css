@@ -33,10 +33,10 @@
   }
   .sky-header { display: flex; align-items: center; min-height: 58px; }
   .topbar { display: contents; }
-  .topbar nav, .play-menu button:not(.mobile-more, .account) { display: none; }
+  .topbar nav, .play-menu button:not(.mobile-more, .account, .bell) { display: none; }
   .topbar .brand { min-height: 44px; margin-right: auto; }
   .play-menu { order: 1; margin: 0; }
-  .play-menu .account, .play-menu .mobile-more, .sky-header .background-trigger {
+  .play-menu .account, .play-menu .mobile-more, .play-menu .bell, .sky-header .background-trigger {
     display: flex;
     align-items: center;
     justify-content: center;

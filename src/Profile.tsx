@@ -330,7 +330,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
         if (kind === 'Reviews') return <section className="profile-reviews">
           <header><h2>Reviews</h2></header>
           {!reviews.length && <p className="muted">No public reviews yet.</p>}
-          {reviews.slice(0, limit).map((review, index) => <Review key={index} review={review} byline={false}/>)}
+          {reviews.slice(0, limit).map(review => <Review key={review.id} review={review} byline={false}/>)}
           {limit < reviews.length && <button className="link" onClick={() => setLimit(limit + 10)}>More reviews</button>}
         </section>
         if (kind === 'Showcase' || kind === 'Now playing') {
