@@ -1,15 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <defs>
-    <linearGradient id="lid" x2=".85" y2="1">
-      <stop stop-color="#ffe1c1"/>
-      <stop offset="1" stop-color="#ff9f98"/>
-    </linearGradient>
-    <linearGradient id="spine" x2="0" y2="1">
-      <stop stop-color="#ff9e94"/>
-      <stop offset="1" stop-color="#e47880"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#spine)" fill-rule="evenodd" d="M2 13 24 1l22 12v4L24 29 2 17zM20 7v13l12-6.5zM2 22l22 12 22-12v5L24 39 2 27zm0 10 22 12 22-12v4L24 48 2 36z"/>
-  <path fill="#a44b62" d="M24 25l22-12v4L24 29zm0 9 22-12v5L24 39zm0 10 22-12v4L24 48z"/>
-  <path fill="url(#lid)" fill-rule="evenodd" d="M2 13 24 1l22 12-22 12zM20 7v13l12-6.5z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <path fill="#c66067" d="M2 0h10v2h2v4h-1v1h-2v1h3v1h1v4h-1v3H1V1h1z"/>
+  <path fill="#ffa399" d="M2 0h10v2h1v4h-1v1h-2v1h3v1h1v3h-1v1H4v1H1V1h1z"/>
+  <path fill="#ffdfaf" d="M2 0h4v1H2zM1 1h1v12H1z"/>
+  <path fill="#c66067" d="M5 1h5v1H5z"/>
+  <path fill="#211b31" d="M5 4h4v2H5zM5 9h5v2H5zM3 14h9v2H3z"/>
+  <path fill="#ffcc7e" d="M4 14h1v2H4zM6 14h1v2H6zM8 14h1v2H8zM10 14h1v2h-1z"/>
 </svg>

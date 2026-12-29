@@ -1,15 +1,22 @@
 import type { FeedReview, Game, User } from './shared.ts'
 
-export const scenes = [
+export const landscapes = [
   { id: 'dusk', name: 'Dusk', url: '/dusk.webp' },
-  { id: 'aurora', name: 'Aurora', url: '/backgrounds/aurora.webp', focus: 75, hint: 'Tap the sky to scatter snowflakes' },
-  { id: 'lanterns', name: 'Lanterns', url: '/backgrounds/lanterns.webp', focus: 78, hint: 'Tap the sky to release lanterns' },
-  { id: 'orbit', name: 'Orbit', url: '/backgrounds/orbit.webp', focus: 63, hint: 'Tap the sky to see a meteor shower' },
+  { id: 'aurora', name: 'Aurora', url: '/backgrounds/aurora.webp', focus: 75 },
+  { id: 'lanterns', name: 'Lanterns', url: '/backgrounds/lanterns.webp', focus: 78 },
+  { id: 'orbit', name: 'Orbit', url: '/backgrounds/orbit.webp', focus: 63 },
   { id: 'night', name: 'Night', url: '/backgrounds/night.webp' },
   { id: 'coast', name: 'Coast', url: '/backgrounds/coast.webp' },
   { id: 'forest', name: 'Forest', url: '/backgrounds/forest.webp' },
   { id: 'plain', name: 'Plain black', url: '' },
 ] as const
+
+export const gameScenes = [
+  { id: 'hela', name: 'Hela', url: '/backgrounds/hela.webp', focus: 78 },
+  { id: 'stray', name: 'Stray', url: '/backgrounds/stray.webp', focus: 80 },
+] as const
+
+export const scenes = [...landscapes, ...gameScenes] as const
 
 export const profileSections = ['Showcase', 'Now playing', 'Reviews'] as const
 export const profileWidgets = ['Top tier', 'Most played', 'Trophy case', 'Favorites'] as const

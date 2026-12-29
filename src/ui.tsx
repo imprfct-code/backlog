@@ -1,11 +1,20 @@
 import * as motion from 'motion/react-m'
 import { createContext, type PointerEvent, type RefObject, useEffect, useEffectEvent, useRef, useState, type ReactNode, type ComponentProps } from 'react'
-import { Gamepad2, Heart, Infinity as InfinityIcon, X } from 'lucide-react'
+import { Gamepad2, Infinity as InfinityIcon } from 'lucide-react'
+import { PixelIcon } from './PixelIcon'
 import { siEpicgames, siNintendoswitch, siPlaystation, siSteam, siXbox } from 'simple-icons'
 import { coverSource, watchDogs } from '../catalog'
 import { type GameInput, type Platform, type Status } from '../shared'
 
 export const DialogContainer = createContext<RefObject<HTMLDialogElement | null> | undefined>(undefined)
+
+export function MoreButton({items = 'games', onClick, disabled}: {
+  items?: string, onClick: () => void, disabled?: boolean
+}) {
+  return <button type="button" className="more" aria-label={'Show more ' + items} disabled={disabled} onClick={onClick}>
+    Show more <PixelIcon name="down" size={13}/>
+  </button>
+}
 
 export function ActiveMark({group}: {group: string}) {
   return <motion.span layoutId={group} className="active-mark" aria-hidden="true"/>
@@ -33,7 +42,7 @@ export function FavoriteHeart({active, size = 17}: {active: boolean, size?: numb
     }
   }, [active])
   return <span className="favorite-heart" aria-hidden="true" ref={icon}>
-    <Heart size={size} fill={active ? 'currentColor' : 'none'}/>
+    <PixelIcon name={active ? 'heart' : 'heartOutline'} size={size}/>
   </span>
 }
 
@@ -79,7 +88,7 @@ export function Modal({children, close, labelledBy = 'dialog-title'}: {children:
       onClick={event => { if (event.target === dialog.current) close() }}>
       <div className="dialog-dismiss">
         <div className="sheet-grip" aria-hidden="true" onPointerDown={pull}/>
-        <button type="button" className="icon-btn close" onClick={close} aria-label="Close"><X size={19} /></button>
+        <button type="button" className="icon-btn close" onClick={close} aria-label="Close"><PixelIcon name="cross" size={18}/></button>
       </div>
       <div className="dialog-body">
         <DialogContainer value={dialog}>{children}</DialogContainer>

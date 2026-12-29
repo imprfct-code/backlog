@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ArrowLeft, Bell, CheckCheck, Heart, MessageCircle, PartyPopper, Tag } from 'lucide-react'
 import type { Inbox, InboxItem, ReviewThread } from '../shared'
 import { api } from './api'
-import { Modal } from './ui'
+import { Modal, MoreButton } from './ui'
 import { Skeleton } from './Skeleton'
 import './notifications.css'
 
@@ -20,7 +20,7 @@ function summary(item: InboxItem) {
   }
 }
 
-export function Notifications() {
+export default function Notifications() {
   const [unread, setUnread] = useState(0)
   const checkedAt = useRef(0)
   const [open, setOpen] = useState(false)
@@ -116,19 +116,19 @@ export function Notifications() {
           </div>
           {error && <p role="alert" className="error">{error} <button className="link" onClick={() => run(() => load())}>Try again</button></p>}
           {!items.length && !error && (busy ? <Skeleton view="rows"/> :
-            <p className="muted">Likes, comments, new releases and wishlist deals will show up here.</p>)}
+            <p className="muted">No notifications</p>)}
           {items.map(item => {
             const Icon = icons[item.kind]
             return <button key={item.id} className="inbox-item" data-unread={!item.seen} data-kind={item.kind}
               disabled={busy} onClick={() => run(() => view(item))}>
               <Icon size={18}/>
               <span>{summary(item)}
-                {item.body && <span dir="auto">{item.body}</span>}
-                <time dateTime={new Date(item.createdAt).toISOString()}>{!item.seen && 'Unread · '}{date.format(item.createdAt)}</time>
+                {item.body && <span dir="auto">{item.kind === 'sale' ? item.body.replaceAll(' · ', ' ') : item.body}</span>}
+                <time dateTime={new Date(item.createdAt).toISOString()}>{!item.seen && 'Unread, '}{date.format(item.createdAt)}</time>
               </span>
             </button>
           })}
-          {more && items.length > 0 && <button className="link" disabled={busy} onClick={() => run(() => load(items.at(-1)?.id))}>Older notifications</button>}
+          {more && items.length > 0 && <MoreButton items="notifications" disabled={busy} onClick={() => run(() => load(items.at(-1)?.id))}/>}
         </>}
       </div>
     </Modal>, document.body)}

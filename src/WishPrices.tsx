@@ -14,31 +14,34 @@ const pricesFor = cachePrices(async (items, regions) => {
 export function usePrices(wishlist: Wish[], settings?: StoreSettings) {
   const [prices, setPrices] = useState(new Map<string, GamePrices>())
   const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(false)
+  const [settled, setSettled] = useState<{wishlist: Wish[], settings?: StoreSettings, attempt: number}>()
+  const loading = wishlist.length > 0 &&
+    (settled?.wishlist !== wishlist || settled.settings !== settings || settled.attempt !== attempt)
   const regions = settings && storeRegions(settings)
   const get = (wish: Wish) => regions && prices.get(priceKey(wish, regions))
 
   useEffect(() => {
-    setFailed(false)
-    if (!wishlist.length) return
+    if (!wishlist.length || !regions) return
     let active = true
     const next = new Map<string, GamePrices>()
-    async function load() {
-      if (!regions) return
+    const load = async () => {
       for (let i = 0; i < wishlist.length; i += priceBatchSize) {
         const batch = wishlist.slice(i, i + priceBatchSize)
         const prices = await pricesFor(batch, regions)
         if (!active) return
         batch.forEach((game, index) => next.set(priceKey(game, regions), prices[index]))
-        if (prices.some(item => item.failed)) setFailed(true)
         setPrices(new Map(next))
       }
     }
-    load().catch(() => { if (active) setFailed(true) })
+    load().catch(() => {
+      if (active) setPrices(next)
+    }).finally(() => {
+      if (active) setSettled({wishlist, settings, attempt})
+    })
     return () => { active = false }
   }, [wishlist, settings, attempt])
 
-  return { get, regions, failed, retry: () => setAttempt(n => n + 1) }
+  return { get, regions, loading, retry: () => setAttempt(n => n + 1) }
 }
 
 export function storeLinks(prices?: GamePrices) {
@@ -49,7 +52,7 @@ export function storeLinks(prices?: GamePrices) {
       const price = prices[store]
       if (!price) return null
       const {current, sale, url} = price
-      const label = store + ' · ' + current + (sale ? ', ' + sale.percent + '% off, previously ' + sale.original : '')
+      const label = store + ' ' + current + (sale ? ', ' + sale.percent + '% off, previously ' + sale.original : '')
       return <a key={store} href={url} target="_blank" rel="noreferrer" aria-label={label} title={label}>
         <PlatformIcon platform={store}/>
         <strong>{current}</strong>

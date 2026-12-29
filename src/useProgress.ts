@@ -11,7 +11,7 @@ function summary({updated, errors}: Result) {
   return errors.length ? message + '. ' + errors.join(' ') : message
 }
 
-export function useProgress(setGames: Dispatch<SetStateAction<Game[]>>, notify: (text: string) => void) {
+export function useProgress(setGames: Dispatch<SetStateAction<Game[]>>, notify: (text: string) => void, announce: (text: string) => void) {
   const [status, setStatus] = useState<SyncStatus>({})
   const [busy, setBusy] = useState(false)
   const version = useRef(0)
@@ -48,7 +48,8 @@ export function useProgress(setGames: Dispatch<SetStateAction<Game[]>>, notify: 
       const result = await api<Result>('/api/sync', 'POST')
       if (request !== version.current) return
       apply(result)
-      notify(summary(result))
+      if (result.errors.length) notify(summary(result))
+      else announce(summary(result))
     } catch (error) {
       if (request === version.current) notify(error instanceof Error ? error.message : 'Could not sync progress.')
     } finally {

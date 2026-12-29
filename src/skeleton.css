@@ -1,5 +1,5 @@
 .skeleton { display: grid; gap: 20px; width: 100%; pointer-events: none; }
-.skeleton i { display: block; border-radius: 8px; }
+.skeleton i { display: block; border-radius: 3px; }
 .skeleton i, img[data-pending] {
   background: linear-gradient(105deg, #ffffff0a 35%, #ffffff14 50%, #ffffff0a 65%) #211b2b;
   background-size: 250% 100%;
@@ -30,7 +30,79 @@
 .skeleton[data-view=rows] .sk-row > i { width: 38px; }
 .skeleton[data-view=image] > i { aspect-ratio: 1; max-height: 310px; }
 .skeleton[data-view=Profile] { max-width: 1080px; margin-inline: auto; }
+.spotlight.skeleton { display: flex; }
+.spotlight.skeleton .case { aspect-ratio: 2 / 3; box-shadow: none; animation-name: shimmer; }
+.spotlight.skeleton .case::before, .spotlight.skeleton .case::after { display: none; }
+.spotlight.skeleton .spotlight-text i { height: 16px; width: 35%; }
+.spotlight.skeleton .spotlight-text i:nth-child(2) { height: 1em; width: 90%; }
+.spotlight.skeleton .spotlight-text i:nth-child(3) { width: 55%; }
+.spotlight.skeleton .spotlight-text i:last-child { height: 42px; width: min(155px, 80%); margin-top: 8px; }
+.skeleton[data-view=Discover] {
+  margin-top: clamp(19px, 2.1cqw, 32px);
+  grid-template-columns: minmax(0, 1fr) clamp(250px, 26cqw, 348px);
+  gap: clamp(32px, 5cqw, 76px);
+  align-items: start;
+}
+.sk-picks, .sk-watch { display: grid; gap: 20px; }
+.sk-picks { grid-template-columns: 1fr 1fr; }
+.sk-picks > i { grid-column: 1 / -1; }
+.sk-picks > i:nth-child(2) { width: 65%; height: 24px; margin: 8px 0; }
+.sk-picks > div > i { aspect-ratio: 2; margin-bottom: 16px; }
+.skeleton[data-view=Wishlist] { padding-top: 24px; }
+.sk-search { height: 42px; }
+.sk-wishes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(336px, 100%), 1fr)); }
+.sk-wishes .sk-row { padding: 16px; }
+@container (max-width: 830px) {
+  .skeleton[data-view=Discover] { grid-template-columns: 1fr; }
+}
+@container (max-width: 540px) {
+  .sk-picks { grid-template-columns: 1fr; }
+}
 @media (max-width: 640px) {
   .sk-covers { grid-template-columns: repeat(3, 1fr); }
   .sk-covers i:nth-child(n+4) { display: none; }
+}
+
+dialog[open]:has(> .dialog-body > :is(.game-info, [data-view=game])) {
+  --info-height: 658px;
+  --gallery-height: clamp(150px, 23dvh, 212px);
+  --cover-size: 112px;
+  --cover-lift: 73px;
+  width: min(568px, 100% - 32px);
+  height: min(var(--info-height), 100dvh - 36px);
+  animation-name: appear;
+  scrollbar-gutter: stable;
+}
+dialog[open]:has(> .dialog-body > [data-compact=true]) { --info-height: 510px; }
+dialog .dialog-body:has(> :is(.game-info, [data-view=game])) {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.skeleton[data-view=game] { gap: 0; }
+.sk-gallery { height: var(--gallery-height); }
+.sk-game-info { display: grid; gap: 18px; padding: 0 clamp(18px, 4vw, 26px); }
+.sk-game-info .sk-row { align-items: end; gap: 24px; margin-top: calc(-1 * var(--cover-lift)); }
+.sk-game-info .sk-row > i { width: var(--cover-size); border: 3px solid var(--panel); }
+.sk-game-info .sk-row .sk-lines i:first-child { height: 30px; }
+.sk-game-info .sk-chart { gap: 2px; }
+.sk-game-info .sk-chart i { height: 110px; }
+@media (max-width: 560px) {
+  dialog[open]:modal:has(> .dialog-body > :is(.game-info, [data-view=game])) {
+    --gallery-height: min(54vw, 26dvh);
+    --cover-size: 84px;
+    --cover-lift: 48px;
+    width: 100%;
+    height: min(var(--info-height), 100dvh - max(18px, env(safe-area-inset-top)));
+    animation-name: appear;
+  }
+  .sk-game-info .sk-row { gap: 16px; }
+}
+@media (max-height: 500px) {
+  dialog[open]:modal:has(> .dialog-body > :is(.game-info, [data-view=game])) {
+    --gallery-height: 132px;
+    --cover-lift: 28px;
+    --cover-size: 62px;
+  }
 }

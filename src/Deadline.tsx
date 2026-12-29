@@ -1,6 +1,7 @@
 import { useContext, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
+import { PixelIcon } from './PixelIcon'
 import { localDate } from './plan'
 import { DialogContainer } from './ui'
 import './deadline.css'
@@ -62,7 +63,7 @@ export function Deadline({value, onChange}: {value: string, onChange: (value: st
     <Popover.Root open={!!cursor} onOpenChange={open => setCursor(open ? selected : '')}>
       <Popover.Trigger className="dropdown deadline-trigger" aria-label="Finish by" aria-description={dayLabel.format(deadline)}>
         <CalendarDays size={16}/>{display.format(deadline)}
-        <ChevronDown className="dropdown-arrow" size={15}/>
+        <PixelIcon className="dropdown-arrow" name="down"/>
       </Popover.Trigger>
       <Popover.Portal container={dialog}>
         <Popover.Positioner className="deadline-position" positionMethod="fixed" sideOffset={6} sticky
@@ -70,11 +71,11 @@ export function Deadline({value, onChange}: {value: string, onChange: (value: st
           <Popover.Popup className="deadline-calendar" aria-label="Choose a finish date" initialFocus={active}>
             <div className="deadline-month">
               <button type="button" aria-label="Previous month" disabled={first <= now} onClick={() => move(shiftMonth(date, -1))}>
-                <ChevronLeft size={17}/>
+                <PixelIcon name="cursor" size={20}/>
               </button>
               <strong aria-live="polite">{monthLabel.format(date)}</strong>
               <button type="button" aria-label="Next month" onClick={() => move(shiftMonth(date, 1))}>
-                <ChevronRight size={17}/>
+                <PixelIcon name="cursor" size={20}/>
               </button>
             </div>
             <div className="deadline-days" role="group" aria-label={monthLabel.format(date)} onKeyDown={navigate}>

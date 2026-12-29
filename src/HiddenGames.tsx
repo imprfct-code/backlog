@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Archive, Trash2 } from 'lucide-react'
 import type { Game } from '../shared'
 import { api } from './api'
-import { Cover, GameStatus, Modal } from './ui'
+import { Cover, GameStatus, Modal, MoreButton } from './ui'
 import { duration, matchesTitle } from './games'
 import './hidden-games.css'
 
@@ -77,7 +77,7 @@ export default function HiddenGames({games, cleanUp: cleanup, restore, remove, a
         const details = <>
           <span className="mini"><Cover game={game}/></span>
           <span className="hidden-title"><bdi>{game.title}</bdi>
-            <span className="row muted">{game.platform} · {duration(game.minutes)}
+            <span className="row muted"><span>{game.platform}</span><span>{duration(game.minutes)}</span>
               <GameStatus status={game.status}/></span>
           </span>
         </>
@@ -100,7 +100,7 @@ export default function HiddenGames({games, cleanUp: cleanup, restore, remove, a
             onClick={() => { setError(''); setDeleting(game) }}><Trash2 size={16}/></button>
         </div>
       })}
-      {matches.length > limit && <button className="btn wide" onClick={() => setLimit(limit + 100)}>Show more games</button>}
+      {matches.length > limit && <MoreButton onClick={() => setLimit(limit + 100)}/>}
     </div>
     {cleanup && !!matches.length && <div className="row cleanup-actions">
       <button className="link" disabled={busy} onClick={() => {

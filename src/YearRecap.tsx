@@ -4,8 +4,9 @@ import { gameOfYear, type SharedYear, type YearGame } from '../year'
 import { api } from './api'
 import { duration } from './games'
 import { GameLink } from './GameInfo'
+import { PixelIcon } from './PixelIcon'
 import { Skeleton } from './Skeleton'
-import { Cover } from './ui'
+import { Cover, MoreButton } from './ui'
 import './year.css'
 
 export const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
@@ -19,7 +20,7 @@ function yearArt(year: number) {
 export function ChallengeBanner({year, goal, player, children}: {
   year: number, goal?: number | null, player?: ReactNode, children?: ReactNode
 }) {
-  return <header className="year-art year-challenge" style={yearArt(year)}>
+  return <header className="game-panel year-art year-challenge" style={yearArt(year)}>
     <h2>Year Challenge<strong>{year}</strong></h2>
     <img src="/challenge-cup.svg" className="challenge-cup" alt=""/>
     <div className="challenge-content">
@@ -27,7 +28,7 @@ export function ChallengeBanner({year, goal, player, children}: {
         {player ? <>{player} will finish</> : 'I’ll finish'} <b>{goal} {goal === 1 ? 'game' : 'games'}</b>
       </p>}
       {children}
-      <p className="challenge-start">Starts January 1, {year} · 00:00 UTC</p>
+      <p className="challenge-start">Starts January 1, {year} at 00:00 UTC</p>
     </div>
   </header>
 }
@@ -55,15 +56,16 @@ function GameShelf({summary, month}: {summary: ReturnType<typeof summarize>, mon
   const [limit, setLimit] = useState(12)
   const [finished, setFinished] = useState(false)
   const titles = finished && summary.finished ? summary.titles.filter(item => item.beaten) : summary.titles
-  return <section className="year-shelf">
+  return <section className="year-shelf" id="year-shelf">
     <div className="row">
-      <h2>{month ? months[month - 1] : 'Games of the year'} <span>{titles.length}</span></h2>
-      {summary.finished > 0 && <button className="row push" aria-pressed={finished}
-        onClick={() => setFinished(!finished)}><Check size={16}/> Finished</button>}
+      <h2>{month ? months[month - 1] : 'Games played'} <span>{titles.length}</span></h2>
+      {summary.finished > 0 && <button className="btn push" aria-pressed={finished}
+        onClick={() => setFinished(!finished)}><Check size={16}/>Finished only</button>}
     </div>
     {month && (summary.minutes > 0 || summary.earned > 0) && <p className="muted">
-      {[summary.minutes ? duration(summary.minutes) + ' logged' : '', summary.earned ? summary.earned + ' achievements' : '']
-        .filter(Boolean).join(' · ')}
+      {[summary.minutes ? duration(summary.minutes) + ' logged' : '',
+        summary.earned ? summary.earned + (summary.earned === 1 ? ' achievement' : ' achievements') : '']
+        .filter(Boolean).join(', ')}
     </p>}
     <div className="year-games">
       {titles.slice(0, limit).map(({game, time, beaten, unlocks}) =>
@@ -78,7 +80,7 @@ function GameShelf({summary, month}: {summary: ReturnType<typeof summarize>, mon
           </span>
         </GameLink>)}
     </div>
-    {titles.length > limit && <button className="btn more" onClick={() => setLimit(limit + 24)}>Show more games</button>}
+    {titles.length > limit && <MoreButton onClick={() => setLimit(limit + 24)}/>}
   </section>
 }
 
@@ -88,17 +90,35 @@ type RecapProps = {
   username?: string
   published?: boolean
   goal?: number | null
+  goalStatus?: ReactNode
   pick?: string | null
   choose?: () => void
   demo?: boolean
   actions?: ReactNode
 }
 
-export function YearRecap({year, games, username, published, goal, pick, choose, demo, actions}: RecapProps) {
+function YearGoal({goal, finished}: Pick<RecapProps, 'goal'> & {finished: number}) {
+  const reached = goal && finished >= goal
+  return <>
+    <div className="row">
+      {reached ? <img src="/challenge-cup.svg" width={26} height={24} alt=""/> : <Trophy size={19}/>}
+      <strong>Year Challenge</strong>
+      {goal && <span className="push">{reached ? 'Goal reached!' : goal - finished + ' to go'}</span>}
+    </div>
+    {!!goal && <>
+      <progress aria-label="Year Challenge" value={Math.min(finished, goal)} max={goal}
+        style={{maskSize: goal <= 32 ? 100 / goal + '% 100%' : undefined}}/>
+      <p>{finished} of {goal} {goal === 1 ? 'game' : 'games'} finished</p>
+    </>}
+  </>
+}
+
+export function YearRecap({year, games, username, published, goal, goalStatus, pick, choose, demo, actions}: RecapProps) {
   const [month, setMonth] = useState<number>()
   const full = useMemo(() => summarize(games), [games])
   const counts = useMemo(() => months.map((_, index) => games.filter(game => game.months[index + 1]).length), [games])
   const max = Math.max(...counts, 1)
+  const peak = counts.filter(count => count === max).length === 1 ? counts.indexOf(max) : -1
   const active = counts.filter(Boolean).length
   const selected = month && counts[month - 1] ? month : undefined
   const favorite = gameOfYear(games, pick ?? null)
@@ -107,7 +127,7 @@ export function YearRecap({year, games, username, published, goal, pick, choose,
   const owner = username ? '@' + username + '’s' : demo ? 'Demo' : 'Your'
 
   return <article className="year-recap">
-    <header className="year-art" style={yearArt(year)}>
+    <header className="game-panel year-art" style={yearArt(year)}>
       <h2>
         {published ? <a href={'/profile/' + username}>{owner}</a> : owner} year in games
         <strong>{year}</strong>
@@ -115,45 +135,38 @@ export function YearRecap({year, games, username, published, goal, pick, choose,
       {!!games.length && <>
         <div className="year-covers" data-count={highlights.length}>
           {highlights.slice(0, 3).map(game => <GameLink key={game.title} className="poster" game={game}><Cover game={game}/></GameLink>)}
-          {choose ? <button className="year-award" onClick={choose} title={favorite?.title}
+          {actions ? <button className="year-award" disabled={!choose} onClick={choose} title={favorite?.title}
             aria-label={favorite ? 'Change game of the year' : 'Pick game of the year'}>
             <Crown size={15}/>{favorite ? 'Game of the year' : 'Pick game of the year'}
           </button> : favorite && <span className="year-award" title={favorite.title}><Crown size={15}/>Game of the year</span>}
         </div>
-        <div className="year-totals">
-          <p><b>{games.length}</b>Games played</p>
-          <p><b>{full.finished}</b>Finished</p>
-          {full.minutes > 0 ? <p><b>{duration(full.minutes)}</b>Time logged</p> : <p><b>{active}</b>Active months</p>}
-          {full.earned > 0 && <p><b>{full.earned}</b>Achievements</p>}
+        <div className="score-strip">
+          <p><strong>{games.length}</strong>Games played</p>
+          <p><strong>{full.finished}</strong>Finished</p>
+          {full.minutes > 0 ? <p><strong>{duration(full.minutes)}</strong>Time logged</p> : <p><strong>{active}</strong>Active months</p>}
+          {full.earned > 0 && <p><strong>{full.earned}</strong>Achievements</p>}
         </div>
       </>}
     </header>
 
     {(goal || actions) && <div className="year-progress">
-      {goal && <div className="year-goal">
-        <div className="row">
-          {full.finished >= goal ? <img src="/challenge-cup.svg" width={26} alt=""/> : <Trophy size={19}/>}
-          <strong>Year Challenge</strong>
-          <span className="push">{full.finished >= goal ? 'Goal reached!' : goal - full.finished + ' to go'}</span>
-        </div>
-        <progress aria-label="Year Challenge" value={Math.min(full.finished, goal)} max={goal}/>
-        <p>{full.finished} of {goal} {goal === 1 ? 'game' : 'games'} finished</p>
-      </div>}
+      <div className="year-goal">{goalStatus || <YearGoal goal={goal} finished={full.finished}/>}</div>
       {actions}
     </div>}
 
     {games.length ? <>
-      <section className="year-activity">
+      <section className="game-panel year-activity">
         <div className="row">
           <h2>Games by month</h2>
           {selected && <button className="link push" onClick={() => setMonth(undefined)}>Full year</button>}
         </div>
-        <div className="year-months">
+        <div className="year-months" role="group" aria-label="Show games by month">
           {counts.map((value, i) => <button key={months[i]} aria-pressed={selected === i + 1}
-            disabled={!value} aria-label={months[i] + ', ' + value + (value === 1 ? ' game' : ' games')}
+            disabled={!value} aria-controls="year-shelf" data-peak={i === peak}
+            aria-label={months[i] + ', ' + value + (value === 1 ? ' game' : ' games') + (i === peak ? ', most games' : '')}
             onClick={() => setMonth(selected === i + 1 ? undefined : i + 1)}>
-            <span>{value || ''}</span>
-            <i style={{height: value / max * 64 + '%'}}/>
+            <span>{i === peak && <PixelIcon name="star" size={13}/>}{value || ''}</span>
+            <i style={{height: value / max * 56 + '%'}}/>
             {months[i].slice(0, 3)}
           </button>)}
         </div>
@@ -161,7 +174,6 @@ export function YearRecap({year, games, username, published, goal, pick, choose,
       <GameShelf key={selected ?? 'year'} summary={selected ? summarize(games, selected) : full} month={selected}/>
     </> : <div className="year-empty">
       <h3>No activity recorded in {year}</h3>
-      {!username && <p className="muted">Log playtime in your library or add a finish for this year.</p>}
     </div>}
     {!!games.length && <p className="muted year-note">Dates use UTC. Imports start with the last known play date.
       Only logged sessions and changes since import count toward time and achievements.</p>}
@@ -177,7 +189,7 @@ export function PublicYear({id}: {id: string}) {
   }, [id])
   return <main className="shared-year">
     <div className="row">
-      <a className="brand" href="/"><img src="/mark.svg" width={32} alt=""/>backlog</a>
+      <a className="brand" href="/"><img src="/mark.svg?v=6" width={32} height={32} alt=""/>Backlog</a>
       <a className="row link push" href="/statistics">Your year <ArrowRight size={16}/></a>
     </div>
     {recap && recap.year > new Date().getUTCFullYear() ? <ChallengeBanner year={recap.year} goal={recap.goal}

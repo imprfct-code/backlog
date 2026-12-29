@@ -1,9 +1,10 @@
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
-import { validCover } from '../catalog.ts'
+import { catalogId, validCover } from '../catalog.ts'
 import { platforms, type Game } from '../shared.ts'
-import { sameGame, wishKeys, type Wish } from '../wishlist.ts'
-import type { Database, Statement } from './database.ts'
+import { releaseKey } from '../tiers.ts'
+import { dismissalPeriod, sameGame, wishKeys, type Dismissal, type Wish } from '../wishlist.ts'
+import type { Database } from './database.ts'
 import { requireUser } from './auth.ts'
 
 export const wishInput = z.object({
@@ -16,16 +17,58 @@ export const wishInput = z.object({
   release: z.string().trim().max(100).optional(),
 })
 
-const removals = new WeakMap<Database, Statement>()
+const removals = new WeakMap<Database, (userId: string, game: Game) => void>()
 
-export function removeOwnedWish(db: Database, userId: string, game: Game) {
-  const { appId, titleKey, cover } = wishKeys(game)
-  removals.get(db)?.run(userId, appId, titleKey, cover)
+export function clearWishAndDismissal(db: Database, userId: string, game: Game) {
+  removals.get(db)?.(userId, game)
 }
 
 export function readWishlist(db: Database, userId: string): Wish[] {
   return db.prepare('SELECT wish FROM wishlist WHERE user_id = ? ORDER BY rowid DESC')
     .all(userId).map(row => JSON.parse(row.wish as string))
+}
+
+function registerDismissals(app: Express, db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dismissed_games (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title_key TEXT NOT NULL,
+      app_id INTEGER,
+      game TEXT NOT NULL,
+      PRIMARY KEY (user_id, title_key),
+      UNIQUE (user_id, app_id)
+    )
+  `)
+  const read = db.prepare('SELECT game FROM dismissed_games WHERE user_id = ? ORDER BY rowid DESC')
+  const expire = db.prepare("DELETE FROM dismissed_games WHERE user_id = ? AND coalesce(json_extract(game, '$.dismissedAt'), 0) <= ?")
+  function dismissed(userId: string) {
+    expire.run(userId, Date.now() - 2 * dismissalPeriod)
+    return read.all(userId).map(row => JSON.parse(row.game as string) as Dismissal)
+  }
+  const dismiss = db.prepare('INSERT OR REPLACE INTO dismissed_games (user_id, title_key, app_id, game) VALUES (?, ?, ?, ?)')
+  const remove = db.prepare('DELETE FROM dismissed_games WHERE user_id = ? AND (title_key = ? OR app_id = ?)')
+  function restore(userId: string, game: Wish) {
+    remove.run(userId, releaseKey(game.title), catalogId(game) ?? null)
+  }
+
+  const path = '/api/recommendations/dismissed'
+  const handle: RequestHandler = (req, res) => {
+    const userId = res.locals.user.id
+    if (req.method === 'POST' || req.method === 'DELETE') {
+      const {data} = wishInput.safeParse(req.body)
+      if (!data) {
+        res.status(400).json({ error: 'Check the game details and try again.' })
+        return
+      }
+      if (req.method === 'DELETE') restore(userId, data)
+      else dismiss.run(userId, releaseKey(data.title), catalogId(data) ?? null, JSON.stringify({...data, dismissedAt: Date.now()}))
+    }
+    res.json({ games: dismissed(userId) })
+  }
+  app.get(path, requireUser, handle)
+  app.post(path, requireUser, handle)
+  app.delete(path, requireUser, handle)
+  return {restore, dismissed}
 }
 
 export function registerWishlist(app: Express, db: Database) {
@@ -56,10 +99,16 @@ export function registerWishlist(app: Express, db: Database) {
       SELECT rowid FROM wishlist WHERE user_id = ?1 AND cover = ?4
     ) AND (?2 IS NULL OR app_id IS NULL OR app_id = ?2)
   `)
-  removals.set(db, remove)
+  const {restore, dismissed} = registerDismissals(app, db)
+  removals.set(db, (userId, game) => {
+    const { appId, titleKey, cover } = wishKeys(game)
+    remove.run(userId, appId, titleKey, cover)
+    restore(userId, game)
+  })
 
   app.get('/api/wishlist', requireUser, (_req, res) => {
-    res.json({ wishlist: readWishlist(db, res.locals.user.id) })
+    const userId = res.locals.user.id
+    res.json({wishlist: readWishlist(db, userId), dismissed: dismissed(userId)})
   })
 
   const update: RequestHandler = (req, res) => {
@@ -88,6 +137,7 @@ export function registerWishlist(app: Express, db: Database) {
       add.run(userId, appId, titleKey, cover, JSON.stringify(data))
       wishlist.unshift(data)
     }
+    restore(userId, data)
     res.json({ wishlist })
   }
   app.post('/api/wishlist', requireUser, update)

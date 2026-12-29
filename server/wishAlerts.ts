@@ -47,7 +47,7 @@ export function watchWishlist(db: Database, getRegions: (user: string) => Region
           const percent = offer.sale?.percent ?? 0
           const last = previous[store]
           if (last?.region === regions[store] && percent > last.percent) {
-            deals.push(store + ' · −' + percent + '% · ' + offer.current)
+            deals.push(store + ' ' + offer.current + ' (' + percent + '% off)')
           }
           state[store] = {region: regions[store], percent}
         }

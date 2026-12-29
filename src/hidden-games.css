@@ -2,7 +2,7 @@ dialog:has(.hidden-games) { width: min(510px, calc(100% - 32px)); }
 .hidden-games { display: flex; flex-direction: column; max-height: max(350px, 100dvh - 122px); }
 .hidden-games > :not(.hidden-list) { flex: none; }
 .hidden-games .cleanup-actions { flex-wrap: wrap; }
-.hidden-list { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.hidden-list { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; }
 .hidden-list > .row { padding-block: 12px; gap: 12px; }
 .hidden-list > .row + .row { border-top: 1px solid var(--line); }
 .hidden-title { overflow-wrap: anywhere; font-weight: 550; }

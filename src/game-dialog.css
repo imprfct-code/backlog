@@ -63,7 +63,7 @@ dialog:has(.game-editor, .game-search) { width: min(494px, calc(100% - 32px)); }
   color: #dbd4dd;
 }
 .editor-estimate svg, .editor-trophies svg { color: var(--muted); flex: none; }
-.editor-estimate { width: fit-content; text-decoration: none; }
+.editor-estimate { width: fit-content; }
 a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 .editor-trophies { margin-top: 6px; }
 .game-editor .editor-selects { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -139,8 +139,9 @@ a.editor-estimate:hover, a.editor-estimate:hover svg { color: var(--rose); }
 .game-lookup .btn:disabled { opacity: 1; color: #bfb4ca; border-color: #413649; background: #27202f; }
 .game-lookup .btn:enabled { background: var(--rose); color: #320f20; border-color: transparent; }
 .game-lookup .btn:enabled:hover { background: #ffb3b5; }
-.game-search .results { height: min(360px, max(94px, 100dvh - 250px)); overscroll-behavior: contain; scrollbar-width: thin; }
+.game-search .results { height: min(360px, max(94px, 100dvh - 250px)); overscroll-behavior: contain; }
 .game-search .results > .muted { padding: 12px 4px; }
+.game-search .results:empty { display: none; }
 .search-game {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;

@@ -1,31 +1,32 @@
-dialog[open]:has(> .dialog-body > .game-info) { width: min(740px, calc(100% - 32px)); }
-dialog .dialog-body:has(> .game-info) { padding: 0; }
 dialog:has(> .dialog-body > .game-info) > .dialog-dismiss .close {
   z-index: 2;
   top: 13px;
   right: 13px;
-  background: #0c0914bf;
-  border-radius: 50%;
+  background: #160f24db;
+  border: 2px solid #9d89ad88;
+  border-radius: 3px;
   color: white;
 }
-.game-info { text-align: left; font-size: 14px; font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
-.game-gallery, .game-backdrop { position: relative; height: clamp(210px, 33dvh, 380px); overflow: hidden; background: #0b0813; }
+.game-info { display: flex; flex: 1; flex-direction: column; text-align: left; font-size: 14px; font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
+.game-gallery, .game-backdrop { position: relative; flex: 1 0 var(--gallery-height); overflow: hidden; background: #0b0813; }
 .game-gallery::after, .game-backdrop::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 55%, #191520);
+  background: linear-gradient(transparent 58%, #16112099 82%, var(--panel));
   pointer-events: none;
 }
-.game-gallery img, .game-backdrop img { width: 100%; height: 100%; object-fit: cover; }
-.game-backdrop img { opacity: .55; filter: blur(22px); }
+.game-gallery img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.game-backdrop {
+  background: var(--deep) var(--scene-bg, url(/dusk.webp)) 72% 44% / cover;
+}
 .game-gallery button {
   position: absolute;
   top: 45%;
   width: 42px;
   height: 42px;
   background: #0b0a13aa;
-  border-radius: 50%;
+  border-radius: 3px;
   color: white;
   display: grid;
   place-items: center;
@@ -35,42 +36,117 @@ dialog:has(> .dialog-body > .game-info) > .dialog-dismiss .close {
 .game-gallery button:hover, dialog:has(> .dialog-body > .game-info) > .dialog-dismiss .close:hover { background: #120f19; }
 .gallery-prev { left: 12px; }
 .gallery-next { right: 12px; }
-.game-gallery > span { position: absolute; top: 16px; left: 16px; padding: 5px 10px; border-radius: 15px; font-size: 12px; background: #0b0a13aa; }
-.info-content { position: relative; display: grid; gap: 18px; padding: 0 clamp(18px, 4vw, 32px) 26px; }
-.info-content header { display: flex; align-items: end; gap: 20px; margin-top: -60px; }
-.info-content header .poster { flex: none; width: 103px; box-shadow: -2px 1px #8b7582, 0 5px 15px #0a051865; }
-.info-content header > div { padding-top: 40px; }
-.info-content header h2 { font-size: clamp(24px, 4vw, 35px); line-height: 1.1; margin: 0; letter-spacing: -.045em; }
-.info-content header p { color: #cabfd4; margin-top: 6px; font-size: 13px; }
-.game-description, .info-notes { white-space: pre-wrap; color: #ddd4e2; font-size: 15px; line-height: 1.62; }
+.game-gallery > span { position: absolute; top: 16px; left: 16px; padding: 5px 10px; border-radius: 3px; font-size: 12px; background: #0b0a13aa; }
+.info-content {
+  flex: none;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 0 clamp(18px, 4vw, 26px) 24px;
+}
+.info-content header { display: flex; align-items: flex-end; gap: 24px; margin-top: calc(-1 * var(--cover-lift)); }
+.info-cover {
+  flex: none;
+  width: var(--cover-size);
+  padding: 3px;
+  border: 2px solid #e4bb8b;
+  background: var(--deep);
+  box-shadow: 0 0 0 2px var(--deep), 0 5px #0a0714;
+}
+.info-cover .poster { width: 100%; border-radius: 0; }
+.info-content header > div { display: grid; justify-items: start; min-width: 0; gap: 6px; padding-top: 35px; }
+.info-status {
+  font: 400 21px/1 var(--display);
+  color: var(--gold);
+  background: var(--deep);
+  padding: 3px 10px 4px;
+  clip-path: var(--keycap);
+}
+.info-content header h2 {
+  font: 400 clamp(35px, 6vw, 48px)/.96 var(--display);
+  margin: 0;
+  text-wrap: balance;
+  letter-spacing: 0;
+  text-shadow: 0 3px #0d0918;
+}
+.info-content header p, .info-progress { color: var(--muted); font-size: 13px; }
+.info-progress { gap: 6px 12px; color: var(--ink); text-shadow: 0 2px 3px #100815; }
+.info-progress .row { gap: 4px; }
+.info-actions .btn {
+  min-height: 46px;
+  font: 400 23px/1 var(--display);
+  gap: 7px;
+  padding-bottom: 2px;
+}
+.info-actions .btn.primary { flex: 1; }
+.info-actions .favorite, .info-actions .wish-toggle { width: 46px; height: 46px; }
+.info-actions .favorite[aria-pressed=true] { color: var(--rose); }
+.game-description, .info-notes { white-space: pre-line; color: #ddd4e2; font-size: 14px; line-height: 1.55; text-wrap: pretty; }
 .info-notes { border-left: 2px solid var(--rose); padding-left: 15px; }
-.info-notes b { display: block; margin-bottom: 5px; color: var(--rose); font-size: 13px; }
+.info-notes b { display: block; margin-bottom: 5px; color: var(--ink); font-size: 13px; }
 .info-content .row { flex-wrap: wrap; }
-.info-content .favorite { flex: none; color: var(--muted); width: 36px; height: 36px; }
-.info-content .favorite[aria-pressed=true] { color: var(--rose); }
-.info-length { display: flex; flex-wrap: wrap; gap: 12px 8%; margin: 0; padding: 15px 0; border-block: 1px solid #ffffff15; }
+.info-length {
+  display: flex;
+  gap: 1px;
+  background: #493b5a;
+  border: 2px solid #493b5a;
+  box-shadow: 0 3px #0c0916;
+  margin: 0;
+}
+.info-length > div {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 3px 10px;
+  text-align: center;
+  background: var(--surface);
+  box-shadow: inset 0 2px #ffffff09;
+}
+.info-length > div:only-child, .info-length > div:only-child dt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.info-length > div:only-child :is(dd, svg) { margin: 0; }
+.info-length > div:only-child { padding: 12px; }
 .info-length dt, .info-content footer { font-size: 13px; color: var(--muted); }
-.info-length dd { font-size: 18px; font-weight: 610; margin: 2px 0 0; }
+.info-length svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 7px;
+  shape-rendering: crispEdges;
+  filter: drop-shadow(0 3px #0d081b);
+}
+.info-length dd {
+  font: 400 28px/1 var(--display);
+  letter-spacing: 0;
+  margin: 4px 0 0;
+  color: var(--ink);
+}
 .info-content footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px; }
 .info-content footer b { font-weight: 500; color: #f1e9f5; margin-left: 4px; }
-.info-content footer a { display: flex; align-items: center; gap: 6px; text-decoration: none; }
+.info-content footer a { display: flex; align-items: center; gap: 6px; }
 @media (max-width: 560px) {
-  dialog[open]:modal:has(> .dialog-body > .game-info) { width: 100%; }
-  .game-gallery, .game-backdrop { height: min(60vw, 30dvh); }
-  .game-gallery button, .info-content .favorite { width: 44px; height: 44px; }
+  .game-gallery button { width: 44px; height: 44px; }
   .info-content footer a { min-height: 44px; }
-  .info-content { gap: 14px; padding: 0 15px max(22px, env(safe-area-inset-bottom)); }
-  .info-content header { margin-top: -42px; gap: 14px; }
-  .info-content header .poster { width: 76px; }
-  .info-content header > div { padding-top: 22px; }
-  .info-length { gap: 12px; justify-content: space-between; }
-  .info-length dt { font-size: 11px; }
+  .info-content { gap: 17px; padding: 0 18px max(22px, env(safe-area-inset-bottom)); }
+  .info-content header { gap: 16px; }
+  .info-content header > div { padding-top: 23px; }
+  .info-content header h2 { font-size: clamp(30px, 8.5vw, 40px); }
   .info-content .row { gap: 7px; }
-  .info-content .btn { padding-inline: 9px; }
+  .info-progress { font-size: 12px; }
+  .info-actions .btn { font-size: 21px; padding-inline: 11px; }
+  .info-length dt { font-size: clamp(10px, 3vw, 13px); }
+  .info-length dd { font-size: clamp(21px, 6.3vw, 27px); }
+  .info-length svg { width: 24px; height: 24px; }
+}
+@media (max-width: 374px) {
+  .info-actions .btn { font-size: 20px; padding-inline: 7px; }
+  .info-actions .btn:not(.primary, .square) svg { display: none; }
+  .info-content { padding-inline: 14px; }
 }
 @media (max-height: 500px) {
-  .game-gallery, .game-backdrop { height: 132px; }
   .game-gallery button { top: 52px; }
-  .info-content header { margin-top: -28px; }
-  .info-content header .poster { width: 62px; }
 }

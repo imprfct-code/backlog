@@ -6,7 +6,7 @@ import { api } from './api'
 import { Dropdown } from './Dropdown'
 import { matchesTitle } from './games'
 import { Skeleton } from './Skeleton'
-import { Cover, Modal } from './ui'
+import { Cover, Modal, MoreButton } from './ui'
 import { ChallengeBanner, months, YearRecap } from './YearRecap'
 
 export type YearProps = {
@@ -44,7 +44,7 @@ function GoalForm({goal, busy, upcoming, shared, save, cancel}: {
     </div>
     <div className="row challenge-buttons">
       <button className="btn primary" disabled={busy}>{upcoming && !goal ? 'Take the challenge' : 'Save goal'}</button>
-      {upcoming && goal && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
+      {upcoming && goal && <button className="link" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
       {goal && <button className="link" type="button" disabled={busy} onClick={() => save(null)}>Remove goal</button>}
     </div>
     {upcoming && shared && <p className="muted">Removing this goal also disables its share link.</p>}
@@ -66,7 +66,7 @@ function GamePicker<T extends {title: string}>({games, filter, children}: {
     <div className="year-results">
       {!results.length && <p className="muted">No matching games.</p>}
       {results.slice(0, limit).map(children)}
-      {results.length > limit && <button className="link" onClick={() => setLimit(limit + 40)}>Show more games</button>}
+      {results.length > limit && <MoreButton onClick={() => setLimit(limit + 40)}/>}
     </div>
   </>
 }
@@ -108,7 +108,7 @@ function Finishes({games, year, monthCount, update}: Pick<Props, 'games' | 'year
 
   return <div className="stack year-finishes">
     <h2 id="dialog-title">Finishes in {year}</h2>
-    <p className="muted">Pick a month, then tap a game to log it. Tap a checked game to remove its finish. Your library status stays the same.</p>
+    <p className="muted">Logging a finish keeps your library status.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <GamePicker games={sorted} filter={<Dropdown label="Finish month" value={String(month)}
       onChange={value => setMonth(Number(value))}
@@ -117,7 +117,7 @@ function Finishes({games, year, monthCount, update}: Pick<Props, 'games' | 'year
         const date = Object.keys(game.activity ?? {}).find(key => key.startsWith(year + '-') && game.activity?.[key].finished)
         return <button className="row" key={game.id} disabled={busy} aria-pressed={!!date} onClick={() => toggle(game, !!date)}>
           <span className="mini"><Cover game={game}/></span>
-          <span className="game-title">{game.title}<small>{game.platform} · {game.status}</small></span>
+          <span className="game-title">{game.title}<small className="meta"><span>{game.platform}</span><span>{game.status}</span></small></span>
           {date ? <span className="row push">{months[Number(date.slice(5)) - 1].slice(0, 3)}<Check size={17}/></span>
             : <CirclePlus className="push" size={17}/>}
         </button>
@@ -225,15 +225,17 @@ export function YearInGames({games, year, monthCount, period, guest, signIn, upd
   const editingChallenge = upcoming && panel === 'goal'
   const editor = settings && <GoalForm key={settings.goal} goal={settings.goal} busy={busy} upcoming={upcoming}
     shared={!!settings.shareId} save={goal => save({goal})} cancel={close}/>
-  const actions = settings ? <div className="row year-actions">
-    <button className="row" onClick={() => setPanel('goal')}>
-      {settings.goal ? <><Pencil size={15}/>Edit goal</> : <><Target size={17}/>Set goal</>}
+  const actions = <div className="row year-actions">
+    <button className="btn" disabled={!settings} onClick={() => setPanel('goal')}>
+      {settings?.goal ? <><Pencil size={15}/>Edit goal</> : <><Target size={17}/>Set goal</>}
     </button>
-    {!!games.length && <button className="row" onClick={() => setPanel('finishes')}><CirclePlus size={17}/>Log finishes</button>}
-    {openChallenge && <button className="row next-challenge" onClick={openChallenge}>
+    {!!games.length && <button className="btn" disabled={!settings} onClick={() => setPanel('finishes')}>
+      <CirclePlus size={17}/>Log finishes
+    </button>}
+    {openChallenge && <button className="row link next-challenge" onClick={openChallenge}>
       <Trophy size={17}/>{year + 1} Year Challenge<ArrowRight size={16}/>
     </button>}
-  </div> : pending
+  </div>
 
   return <section className="stats">
     <div className="row stats-heading">
@@ -249,9 +251,8 @@ export function YearInGames({games, year, monthCount, period, guest, signIn, upd
           <button className="btn" onClick={() => setPanel('goal')}><Pencil size={15}/>Edit goal</button>}
         {settings && panel !== 'share' && error && <p className="error" role="alert">{error}</p>}
       </ChallengeBanner>
-      <p className="muted challenge-note">In {year}, mark a game as <b>Beaten</b> or use <b>Log finishes</b> in Statistics.
-        Each game counts once across all platforms.{guest && ' Guest goals stay on this device.'}</p>
-    </> : <YearRecap year={year} games={recap} goal={settings?.goal} pick={settings?.pick}
+      <p className="muted challenge-note">Each game counts once across all platforms.{guest && ' Guest goals stay on this device.'}</p>
+    </> : <YearRecap year={year} games={recap} goal={settings?.goal} pick={settings?.pick} goalStatus={!settings && pending}
       demo={guest && games.some(game => game.id.startsWith('sample-'))} actions={actions}
       choose={settings ? () => setPanel('award') : undefined}/>}
     {panel && settings && !editingChallenge && <Modal close={close}>

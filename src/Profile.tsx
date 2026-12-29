@@ -1,25 +1,29 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowUpRight, Check, Copy, Eye, ImageIcon, Link, ListOrdered, LockKeyhole, Pencil, Settings, Undo2,
+  ArrowUpRight, Check, Copy, Eye, ImageIcon, Link, LockKeyhole, Settings, Undo2,
 } from 'lucide-react'
 import {
   blockLimit, externalLink, highlights, profileBlocks, profileWidgets, scenes, steamLink, psnLink,
   type BlockKind, type PlayerProfile, type ProfileBlock, type ProfileGame, type ProfileSettings, type Widget,
 } from '../profile'
 import type { Game, User } from '../shared'
+import { tierKey } from '../tiers'
 import { api } from './api'
+import { ActionMenu } from './ActionMenu'
 import { Avatar, AvatarPicker, type AvatarChoice } from './Avatar'
+import { PixelIcon } from './PixelIcon'
 import { useProfileMedia } from './useProfileMedia'
 import { ProfileCanvas } from './ProfileCanvas'
-import { AddBlock, CustomBlock, widgetIcons } from './ProfileBlocks'
+import { AddBlock, CustomBlock } from './ProfileBlocks'
 import { Skeleton } from './Skeleton'
 import type { ImportSettings } from './Connections'
 import { Review } from './Feed'
 import { GameLink } from './GameInfo'
+import { useRecommendations } from './Recommendations'
 import { SceneDetails } from './SceneDetails'
 import { Artwork, Links, ShowcaseEditor } from './ProfileTools'
-import { Cover, PlatformIcon, tiltCover } from './ui'
+import { Cover, MoreButton, PlatformIcon, tiltCover } from './ui'
 import './profile.css'
 
 type Props = {
@@ -39,21 +43,73 @@ function GameRow({games}: {games: ProfileGame[]}) {
   </div>
 }
 
+type PublicTier = NonNullable<PlayerProfile['rank']>
+const minimumShared = 5
+
+function compareRankings(ranked: string[], rows: PublicTier[]) {
+  const position = new Map(ranked.map((title, index) => [tierKey(title), index + 1]))
+  const counts = new Uint32Array(ranked.length + 1)
+  let shared = 0
+  let agreed = 0
+  // A Fenwick tree counts earlier games ranked higher by the viewer without listing every pair.
+  for (const row of rows) {
+    for (const game of row.games) {
+      const rank = position.get(tierKey(game.title))
+      if (!rank) continue
+      shared++
+      for (let i = rank - 1; i > 0; i -= i & -i) agreed += counts[i]
+      for (let i = rank; i < counts.length; i += i & -i) counts[i]++
+    }
+  }
+  return {shared, agreed, pairs: shared * (shared - 1) / 2}
+}
+
+function TasteComparison({username}: {username: string}) {
+  const {ranked, known} = useRecommendations()
+  const [rows, setRows] = useState<PublicTier[]>()
+  const enough = ranked.length >= minimumShared
+  useEffect(() => {
+    if (!enough) return
+    let active = true
+    api<{rows: PublicTier[]}>('/api/public/tiers/' + encodeURIComponent(username))
+      .then(data => { if (active) setRows(data.rows) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [username, enough])
+
+  const comparison = useMemo(() => rows && compareRankings(ranked, rows), [ranked, rows])
+  if (!rows || !comparison || comparison.shared < minimumShared) return null
+  const {shared, agreed, pairs} = comparison
+  const top = rows.find(row => row.games.length)
+  const pick = agreed / pairs >= 2 / 3 && top?.games.find(game => !known(game))
+  return <div className="profile-comparison">
+    <div className="shared-ranks">
+      <strong>{shared} games in common</strong>
+      <div aria-hidden="true"><span style={{width: agreed / pairs * 100 + '%'}}/></div>
+    </div>
+    <div>
+      <p>You ranked {agreed.toLocaleString('en')} of {pairs.toLocaleString('en')} pairs in the same order.</p>
+      {pick && <p>Try <GameLink game={pick} className="link"><bdi>{pick.title}</bdi></GameLink> from their top tier.</p>}
+    </div>
+  </div>
+}
+
+const widgetIcons = {'Top tier': 'tiers', 'Most played': 'chart', 'Trophy case': 'star', Favorites: 'heart'} as const
+
 function WidgetContent({kind, data, rank}: {kind: Widget, data: PlayerProfile['highlights'], rank?: PlayerProfile['rank']}) {
-  const Icon = widgetIcons[kind]
   const items = data[kind]
   return <section className="player-widget">
-    <header><h2><Icon size={18}/>{kind}</h2></header>
-    {kind === 'Top tier' && rank ? <div className="top-tier">
+    <header><h2><PixelIcon name={widgetIcons[kind]} size={18}/>{kind}</h2></header>
+    {kind === 'Top tier' && rank ? <div className="top-tier" data-long={rank.label.length > 2}>
       <strong>{rank.label}</strong>
-      {rank.games.slice(0, 4).map((game, i) =>
-        <GameLink game={game} key={i} className="poster"><Cover game={game}/></GameLink>)}
+      <div>{rank.games.slice(0, 4).map((game, i) =>
+        <GameLink game={game} key={i} className="poster"><Cover game={game}/></GameLink>)}</div>
     </div> : items?.length ? kind === 'Favorites' ? <GameRow games={items}/> :
       items.map((game, i) => <GameLink key={i} game={game} className="widget-game">
         <span className="mini"><Cover game={game}/></span>
         <span><bdi>{game.title}</bdi><small>{game.platform}</small></span>
         <strong>{game.value}</strong>
-      </GameLink>) : <p className="muted">This stays hidden until there are games.</p>}
+      </GameLink>) : <p className="muted">Hidden while empty</p>}
   </section>
 }
 
@@ -230,6 +286,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
       setPanel('links')
       setPreview(false)
       setError(invalid)
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.link-fields input[aria-invalid=true]')?.focus())
       return
     }
     setBusy(true)
@@ -265,21 +322,33 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
     }}>
     {createPortal(<div className="profile-scene" aria-hidden="true">
       {background && <img src={background} alt="" style={{objectPosition: settings.position + '% ' + settings.position + '%'}}/>}
-      {scene && 'hint' in scene && <SceneDetails key={scene.id} scene={scene.id} position={settings.position}/>}
+      {scene && 'focus' in scene && <SceneDetails key={scene.id} scene={scene.id} position={settings.position}/>}
     </div>, document.body)}
-    <div className="profile-toolbar">
-      {editing && <span className="layout-hint">Drag the dots to move a block. Pull a corner to resize.</span>}
-      {editing ? <button className="tool" aria-expanded={panel === 'art'} onClick={() => setPanel(panel === 'art' ? undefined : 'art')}>
-        <ImageIcon size={16}/>Background & color
-      </button> : !preview && <>
-        {player.published && <button className="tool" onClick={share}><Copy size={15}/>{copied ? 'Copied' : 'Share'}</button>}
-        {owner && <>
-          <button className="tool" onClick={() => setDraft({...player.settings, name: player.name, blocks})}><Pencil size={15}/>Edit profile</button>
-          <button className="icon-btn" aria-label="Account settings" title="Account settings" onClick={account}><Settings size={18}/></button>
+    <div className="profile-toolbar" role="group" aria-label="Profile actions">
+      {editing ? <>
+        <span className="layout-hint">Drag the handle to move a block. Drag a corner to resize.</span>
+        <button className="btn" aria-expanded={panel === 'art'} onClick={() => setPanel(panel === 'art' ? undefined : 'art')}>
+          <ImageIcon size={16}/>Background & color
+        </button>
+        <button className="btn" aria-expanded={panel === 'links'} onClick={() => setPanel(panel === 'links' ? undefined : 'links')}>
+          <Link size={15}/>Links
+        </button>
+      </> : <>
+        <span className="profile-label" role="status"><PixelIcon name="user" size={21}/>
+          {preview ? 'Profile preview' : copied ? 'Link copied' : 'Player profile'}
+        </span>
+        {!preview && owner && <>
+          <button className="btn" onClick={() => setDraft({...player.settings, name: player.name, blocks})}><PixelIcon name="pencil"/>Edit profile</button>
+          <ActionMenu label="More profile actions" items={[
+            player.published && {label: 'Copy profile link', icon: <Copy size={16}/>, onClick: share},
+            {label: 'Account settings', icon: <Settings size={16}/>, onClick: account},
+          ]}/>
         </>}
+        {!owner && player.published && <button className="btn" onClick={share}><Copy size={15}/>Share</button>}
       </>}
     </div>
     {editing && panel === 'art' && <Artwork settings={settings} change={change} upload={file => upload([file], 'background')} custom={custom}/>}
+    {editing && panel === 'links' && <Links profiles={profiles} settings={settings} change={change} hasTier={hasTier}/>}
     {editing && <input type="file" hidden multiple ref={fileInput} aria-label="Upload images or GIFs"
       accept="image/gif,image/png,image/jpeg,image/webp,image/avif" onChange={e => {
         const files = [...(e.target.files ?? [])]
@@ -291,16 +360,21 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
         const {kind} = block
         if (kind === 'Profile') return <>
           <header className="profile-identity">
-            {editing && user ? <AvatarPicker user={{...user, avatar}} games={games} profiles={profiles}
-              onPick={avatarChoice => change({avatarChoice, showAvatar: !!avatarChoice})}/> :
-              <Avatar user={{name: draft?.name || player.name, avatar: displayAvatar}}/>}
+            <div className="profile-portrait">
+              {editing && user ? <AvatarPicker user={{...user, avatar}} games={games} profiles={profiles}
+                onPick={avatarChoice => change({avatarChoice, showAvatar: !!avatarChoice})}/> :
+                <Avatar user={{name: draft?.name || player.name, avatar: displayAvatar}}/>}
+            </div>
             <div className="identity">
+              <span className="profile-handle">@{username}</span>
               {editing ? <input className="edit-name" aria-label="Display name" value={draft.name} maxLength={50}
                 placeholder="Display name" onChange={e => change({name: e.target.value})}/> :
                 <h1 dir="auto">{draft?.name || player.name}</h1>}
-              <div className="profile-links">
-                <span>@{username}</span>
-                {settings.showTier && hasTier && <a href={'/tier-list/' + username}><ListOrdered size={17}/>Tier list</a>}
+              {editing ? <input className="edit-headline" aria-label="Headline" value={draft.headline} maxLength={80}
+                placeholder="Add a headline" onChange={e => change({headline: e.target.value})}/> :
+                settings.headline && <p dir="auto">{settings.headline}</p>}
+              {!editing && (settings.showTier && hasTier || links.Steam || links.PSN) && <nav className="profile-links" aria-label="Player links">
+                {settings.showTier && hasTier && <a href={'/tier-list/' + username}><PixelIcon name="tiers"/>Tier list</a>}
                 {(['Steam', 'PSN'] as const).map(platform => {
                   if (!links[platform]) return null
                   const personal = !(platform === 'Steam' ? settings.steam : settings.psn)
@@ -310,28 +384,22 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
                     {personal ? <LockKeyhole size={13} aria-label="Only visible to you"/> : <ArrowUpRight size={13}/>}
                   </a>
                 })}
-                {editing && <button className="tool" aria-expanded={panel === 'links'} onClick={() => setPanel(panel === 'links' ? undefined : 'links')}>
-                  <Link size={15}/>Steam & PSN
-                </button>}
-              </div>
-              {editing ? <input className="edit-headline" aria-label="Headline" value={draft.headline} maxLength={80}
-                placeholder="Add a headline" onChange={e => change({headline: e.target.value})}/> :
-                settings.headline && <p dir="auto">{settings.headline}</p>}
+              </nav>}
             </div>
           </header>
           {editing && avatar && <label className="row public-avatar">
             <input type="checkbox" checked={draft.showAvatar} onChange={e => change({showAvatar: e.target.checked})}/>Show avatar publicly
           </label>}
-          {editing && panel === 'links' && <Links profiles={profiles} settings={settings} change={change} hasTier={hasTier}/>}
           {editing ? <textarea className="edit-bio" aria-label="About me" value={draft.bio} rows={2}
             placeholder="Write a little about yourself…" maxLength={600} onChange={e => change({bio: e.target.value})}/> :
             settings.bio && <p className="profile-bio" dir="auto">{settings.bio}</p>}
+          {!owner && settings.showTier && hasTier && <TasteComparison username={username}/>}
         </>
         if (kind === 'Reviews') return <section className="profile-reviews">
-          <header><h2>Reviews</h2></header>
+          <header><h2>Reviews</h2>{reviews.length > 0 && <span>{reviews.length}</span>}</header>
           {!reviews.length && <p className="muted">No public reviews yet.</p>}
           {reviews.slice(0, limit).map(review => <Review key={review.id} review={review} byline={false}/>)}
-          {limit < reviews.length && <button className="link" onClick={() => setLimit(limit + 10)}>More reviews</button>}
+          {limit < reviews.length && <MoreButton items="reviews" onClick={() => setLimit(limit + 10)}/>}
         </section>
         if (kind === 'Showcase' || kind === 'Now playing') {
           const picks = kind === 'Showcase'
@@ -340,10 +408,11 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
             <header>
               {editing && picks ? <input className="edit-section" aria-label="Showcase title" value={draft.showcaseTitle}
                 maxLength={50} placeholder="Showcase" onChange={e => change({showcaseTitle: e.target.value})}/> :
-                <h2>{picks ? settings.showcaseTitle || kind : kind}</h2>}
+                <h2 className={picks && settings.showcaseTitle ? 'custom-title' : undefined}>{picks ? settings.showcaseTitle || kind : kind}</h2>}
+              {items.length > 0 && <span>{items.length}</span>}
             </header>
             {picks && editing ? <ShowcaseEditor games={games} settings={settings} change={change}/> :
-              items.length ? <GameRow games={items}/> : <p className="muted">Games you mark as Playing will appear here.</p>}
+              items.length ? <GameRow games={items}/> : <p className="muted">No games in progress</p>}
           </section>
         }
         if (kind === 'Text' || kind === 'Image' || kind === 'Link') {
@@ -354,7 +423,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
       }}
     </ProfileCanvas>
     {editing && player.published && <button className="tool reset-page" onClick={() => submit(true)} disabled={busy}>Reset public page</button>}
-    {draft && <div className="profile-save">
+    {draft && <div className="profile-save game-panel" role="group" aria-label="Profile changes">
       {error && <p role="alert" className="error">{error}</p>}
       {editing && !busy && <>
         <AddBlock hasTier={hasTier} blocks={blocks} add={add}/>
@@ -365,7 +434,7 @@ function Player({player, games, user, account, saved}: Omit<Props, 'username' | 
         setPreview(!preview)
         window.scrollTo(0, 0)
       }} disabled={busy}>
-        {preview ? <><Pencil size={16}/>Back to edit</> : <><Eye size={16}/><span>Preview</span></>}
+        {preview ? <><PixelIcon name="pencil"/>Back to edit</> : <><Eye size={16}/><span>Preview</span></>}
       </button>
       <button className="tool" disabled={busy} onClick={cancel}>Cancel</button>
       <button className="btn primary" disabled={busy || !draft.name.trim()} onClick={() => submit()}>

@@ -53,7 +53,7 @@ function progress(route: ReturnType<typeof stops>, deadline: string) {
   if (finished === route.length) title = 'Plan complete'
   else if (finished + dropped === route.length) title = 'Plan ended'
   else if (deadline < localDate()) title = 'Plan overdue'
-  const summary = finished + ' of ' + route.length + ' finished' + (dropped ? ' · ' + dropped + ' dropped' : '')
+  const summary = finished + ' of ' + route.length + ' finished' + (dropped ? ', ' + dropped + ' dropped' : '')
   return {title, summary}
 }
 
@@ -66,7 +66,7 @@ export function PlanBar({plan, games, open}: Props & {open: () => void}) {
       <MapPinned size={20}/>
       <span className="plan-caption">
         <strong>{title}</strong>
-        <span>{summary} · {full.format(Date.parse(plan.deadline))}</span>
+        <span>{summary} by {full.format(Date.parse(plan.deadline))}</span>
       </span>
       <span className="plan-covers">
         {(next.length ? next : route.slice(0, 3)).map(({game}) => <span className="mini" key={game.id}><Cover game={game}/></span>)}

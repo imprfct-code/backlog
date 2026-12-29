@@ -1,7 +1,8 @@
 import { useContext, type ReactNode } from 'react'
 import { Select } from '@base-ui/react/select'
-import { Check, ChevronDown, WandSparkles } from 'lucide-react'
+import { WandSparkles } from 'lucide-react'
 import { automaticStatus, platforms, statuses, type Game, type Platform } from '../shared'
+import { PixelIcon } from './PixelIcon'
 import { DialogContainer, GameStatus, PlatformIcon } from './ui'
 import './dropdown.css'
 
@@ -33,18 +34,18 @@ export function Dropdown({label, className = '', options, onChange, children, ..
           const option = options.find(item => item.value === value)
           return <>{option?.icon}<span>{option?.label}</span></>
         }}</Select.Value>}
-        <ChevronDown className="dropdown-arrow" size={15}/>
+        <PixelIcon className="dropdown-arrow" name="down"/>
       </Select.Trigger>
       <Select.Portal container={dialog}>
         <Select.Positioner className="dropdown-position" alignItemWithTrigger={false}
           align="start" sideOffset={5} collisionPadding={10} positionMethod="fixed">
-          <Select.Popup className="dropdown-menu">
+          <Select.Popup className="dropdown-menu" data-trigger={className || undefined}>
             <Select.List className="dropdown-list">
               {options.map(({value, label, icon, hint}) => (
                 <Select.Item key={value} value={value} className="dropdown-option">
                   {icon}<Select.ItemText>{label}</Select.ItemText>
                   {hint && <small>{hint}</small>}
-                  <Select.ItemIndicator className="dropdown-check"><Check size={15}/></Select.ItemIndicator>
+                  <Select.ItemIndicator className="dropdown-check"><PixelIcon name="check"/></Select.ItemIndicator>
                 </Select.Item>
               ))}
             </Select.List>

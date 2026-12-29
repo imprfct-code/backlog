@@ -19,6 +19,7 @@ if (!index) throw new Error('Could not build game times from either source')
 const directory = '.tmp/worker-assets/_times'
 await mkdir(directory, { recursive: true })
 await writeFile(directory + '/index.bin', gzipSync(JSON.stringify(index.times)))
+await writeFile(directory + '/discovery.bin', gzipSync(JSON.stringify(index.discovery ?? [])))
 if (index.tags) {
   const {names, rows} = index.tags
   await writeFile(directory + '/tags.bin', gzipSync(JSON.stringify(names) + '\n' + rows.join('\n')))

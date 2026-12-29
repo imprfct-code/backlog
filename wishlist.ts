@@ -10,6 +10,21 @@ export type Wish = {
   release?: string
 }
 
+export type Dismissal = Wish & {dismissedAt: number}
+export const dismissalPeriod = 14 * 24 * 60 * 60 * 1000
+
+export function asWish({appId, title, cover, genre, release}: Wish): Wish {
+  return {appId, title, cover, genre, release}
+}
+
+const date = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeZone: 'UTC'})
+
+export function releaseDate(release?: string) {
+  if (!release || !/^\d{4}-\d\d-\d\d$/.test(release)) return release
+  const day = new Date(release)
+  return day.getTime() > Date.now() ? date.format(day) : undefined
+}
+
 export function wishKeys(game: Wish & { externalId?: string }) {
   const appId = game.appId || (game.platform === 'Steam' ? Number(game.externalId) : null)
   const title = game.title.trim().toLowerCase()

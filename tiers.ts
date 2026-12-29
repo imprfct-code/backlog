@@ -12,6 +12,13 @@ export function tierKey(title: string) {
   return base.normalize('NFD').replace(/[^\p{L}\p{N}+#]/gu, '') || name || title
 }
 
+// Avoid suggesting a different release of a game without merging its library or tier entries.
+export function releaseKey(title: string) {
+  return tierKey(title.replace(/[®™]/g, '').trim()
+    .replace(/\s*\(\d{4}(?: edition)?\)$/i, '')
+    .replace(/\s+(?:(?:special|legendary|anniversary|enhanced) edition|remastered|enhanced|the complete edition)$/i, ''))
+}
+
 type Entry = { id: string, title: string, hidden?: boolean | number }
 
 export function uniqueRows(rows: TierRow[], entries: Entry[], hidden: string[]) {
@@ -60,7 +67,7 @@ export function tierLibrary(games: Game[], board: TierBoard) {
   let hiddenCount = 0
   for (const card of groups.values()) {
     if (card.hidden) hiddenCount++
-    card.platform = [...new Set(card.copies.map(game => game.platform))].join(' · ') || null
+    card.platform = [...new Set(card.copies.map(game => game.platform))].join(', ') || null
     library.set(card.id, card)
   }
   return { rows, library, groups, hiddenCount }
