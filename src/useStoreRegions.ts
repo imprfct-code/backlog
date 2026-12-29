@@ -13,17 +13,20 @@ function guestRegions(): Regions {
 }
 
 export function useStoreRegions(owner: string | null | undefined, needed: boolean) {
-  const [settings, setSettings] = useState<StoreSettings>()
+  const [saved, setSaved] = useState<{owner: string | null, settings: StoreSettings, expires: number}>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    setSettings(undefined)
     setFailed(false)
+    if (saved && saved.owner === owner && saved.expires > Date.now()) return
+    setSaved(undefined)
     if (!needed || owner === undefined) return
     let active = true
     api<StoreSettings>('/api/store-regions').then(data => {
-      if (active) setSettings(owner ? data : { ...data, regions: guestRegions() })
+      if (!active) return
+      const settings = owner ? data : { ...data, regions: guestRegions() }
+      setSaved({owner, settings, expires: Date.now() + 5 * 60_000})
     }).catch(() => { if (active) setFailed(true) })
     return () => { active = false }
   }, [owner, needed, attempt])
@@ -31,9 +34,12 @@ export function useStoreRegions(owner: string | null | undefined, needed: boolea
   async function save(regions: Regions) {
     if (owner) await api('/api/store-regions', 'PUT', regions)
     else localStorage.setItem(guestKey, JSON.stringify(regions))
-    setSettings(current => current && { ...current, regions })
+    setSaved(current => current && current.owner === owner
+      ? {...current, settings: {...current.settings, regions}}
+      : current)
   }
 
+  const settings = saved?.owner === owner ? saved?.settings : undefined
   return { settings, failed, save, retry: () => setAttempt(n => n + 1) }
 }
 

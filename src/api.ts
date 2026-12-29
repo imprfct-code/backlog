@@ -1,8 +1,11 @@
-const catalog = new Map<string, {expires: number, result: Promise<unknown>}>()
+import { requestCache } from '../cache'
 
-async function request<T>(path: string, method: string, body?: unknown): Promise<T> {
+const catalog = requestCache<{description?: string, games?: unknown[]}>(64, 300_000,
+  result => !!(result.description || result.games?.length))
+
+async function request<T>(path: string, method: string, body?: unknown, credentials: RequestCredentials = 'same-origin'): Promise<T> {
   const response = await fetch(path, {
-    method,
+    method, credentials,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -14,16 +17,5 @@ async function request<T>(path: string, method: string, body?: unknown): Promise
 
 export function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   if (method !== 'GET' || !/^\/api\/(game-info|search)\?/.test(path)) return request(path, method, body)
-  const cached = catalog.get(path)
-  if (cached && cached.expires > Date.now()) return cached.result as Promise<T>
-  const result = request<T>(path, method).then(value => {
-    if (path.startsWith('/api/game-info') && !(value as {description?: string}).description) catalog.delete(path)
-    return value
-  }).catch(error => {
-    catalog.delete(path)
-    throw error
-  })
-  if (catalog.size >= 64) catalog.delete(catalog.keys().next().value!)
-  catalog.set(path, {expires: Date.now() + 300_000, result})
-  return result
+  return catalog.load(path, () => request(path, method, undefined, 'omit')) as Promise<T>
 }

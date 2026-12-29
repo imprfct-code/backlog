@@ -36,6 +36,7 @@ export type GameInfo = {
   genre?: string
   store?: string
   screenshots: string[]
+  previews?: Record<string, string>
   times?: GameTimes
 }
 

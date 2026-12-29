@@ -42,7 +42,7 @@ export class Backlog extends DurableObject<Env> {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
       return new Response('Not found', { status: 404 })
@@ -60,8 +60,20 @@ export default {
     headers.set('x-forwarded-proto', url.protocol.slice(0, -1))
     headers.set('x-forwarded-for', headers.get('cf-connecting-ip') ?? '127.0.0.1')
     headers.set('cf-ipcountry', request.cf?.country ?? '')
+    const catalog = request.method === 'GET' && (url.pathname === '/api/search' || url.pathname === '/api/game-info')
+    if (catalog) {
+      const hit = await caches.default.match(request.url).catch(() => undefined)
+      if (hit) return hit
+      headers.delete('cookie')
+      headers.delete('authorization')
+    }
     try {
-      return await env.BACKLOG.getByName('app').fetch(new Request(request, { headers }))
+      const response = await env.BACKLOG.getByName('app').fetch(new Request(request, { headers }))
+      if (catalog && response.status === 200 && !response.headers.has('Set-Cookie') &&
+          response.headers.get('Cache-Control')?.startsWith('public,')) {
+        ctx.waitUntil(caches.default.put(request.url, response.clone()).catch(() => {}))
+      }
+      return response
     } catch {
       return Response.json({ error: 'Backlog is temporarily unavailable. Try again later.' }, {
         status: 503,

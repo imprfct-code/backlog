@@ -2,7 +2,7 @@ import { hash } from 'node:crypto'
 import { rateLimit, type Options, type Store } from 'express-rate-limit'
 import type { Database } from './database.ts'
 
-type Limit = { windowMs: number; limit: number; message: string } & Partial<Pick<Options, 'keyGenerator' | 'skip'>>
+type Limit = { windowMs: number; limit: number; message: string } & Partial<Pick<Options, 'keyGenerator' | 'skip' | 'standardHeaders'>>
 
 // Durable Objects can leave memory before a rate limit expires.
 export function limitRequests(db: Database, scope: string, options: Limit) {
@@ -42,6 +42,6 @@ export function limitRequests(db: Database, scope: string, options: Limit) {
     store,
     message: { error: options.message },
     legacyHeaders: false,
-    standardHeaders: 'draft-8',
+    standardHeaders: options.standardHeaders ?? 'draft-8',
   })
 }

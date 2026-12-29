@@ -1,6 +1,7 @@
 import type { Express } from 'express'
 import { z } from 'zod'
-import { validCover } from '../catalog.ts'
+import { requestCache } from '../cache.ts'
+import { steamCover, validCover } from '../catalog.ts'
 import type { GameInfo } from '../shared.ts'
 import { tierKey } from '../tiers.ts'
 import type { Database } from './database.ts'
@@ -20,7 +21,7 @@ const steamData = z.object({
   publishers: z.array(z.string()).optional(),
   release_date: z.object({date: z.string()}).optional(),
   genres: z.array(z.object({description: z.string()})).optional(),
-  screenshots: z.array(z.object({path_full: z.string()})).optional(),
+  screenshots: z.array(z.object({path_full: z.string(), path_thumbnail: z.string().optional()})).optional(),
   header_image: z.string().optional(),
 })
 
@@ -38,16 +39,25 @@ async function steamInfo(title: string, steamId?: string): Promise<GameInfo | un
   const result = z.record(z.string(), z.object({data: steamData.optional()})).parse(await response.json())
   const data = result[id]?.data
   if (!data) return
-  const images = data.screenshots?.map(item => item.path_full) ?? []
-  if (!images.length && data.header_image) images.push(data.header_image)
+  const screenshots: string[] = []
+  const previews: Record<string, string> = {}
+  for (const {path_full, path_thumbnail} of data.screenshots ?? []) {
+    if (!path_full || !validCover(path_full)) continue
+    screenshots.push(path_full)
+    if (path_thumbnail && validCover(path_thumbnail)) {
+      previews[path_full] = path_thumbnail.replace('https://shared.akamai.steamstatic.com/', 'https://shared.fastly.steamstatic.com/')
+    }
+    if (screenshots.length === 6) break
+  }
+  if (!screenshots.length && data.header_image && validCover(data.header_image)) screenshots.push(data.header_image)
   return {
-    cover: 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + id + '/library_600x900.jpg',
+    cover: steamCover(Number(id)),
     description: text(data.short_description),
     publisher: data.publishers?.join(', '),
     developer: data.developers?.join(', '),
     release: data.release_date?.date,
     genre: data.genres?.map(game => game.description).join(' · '),
-    screenshots: images.filter(validCover).slice(0, 6),
+    screenshots, previews,
     store: 'https://store.steampowered.com/app/' + id + '/',
   }
 }
@@ -73,9 +83,9 @@ async function psnInfo(title: string): Promise<GameInfo | undefined> {
 }
 
 export function registerGameInfo(app: Express, db: Database, loadTimes: TimeLoader) {
-  const cache = new Map<string, {value: GameInfo, expires: number}>()
+  const cache = requestCache<GameInfo>(256, 60 * 60_000, info => !!info.description)
   const limit = limitRequests(db, 'game-info', {
-    limit: 60, windowMs: 60_000, message: 'Too many requests. Try again in a minute.',
+    limit: 60, windowMs: 60_000, standardHeaders: false, message: 'Too many requests. Try again in a minute.',
   })
   app.get('/api/game-info', limit, async (req, res) => {
     const {data} = input.safeParse(req.query)
@@ -84,28 +94,22 @@ export function registerGameInfo(app: Express, db: Database, loadTimes: TimeLoad
       return
     }
     const {title, steamId, store} = data
-    const key = JSON.stringify(data)
-    const cached = cache.get(key)
-    if (cached && cached.expires > Date.now()) {
-      res.json(cached.value)
-      return
-    }
-    const [index, product] = await Promise.all([
-      loadTimes(),
-      (store === 'PSN' ? psnInfo(title) : steamInfo(title, steamId)).catch(() => undefined),
-    ])
-    const times = index && lookupTime(index.times, title, steamId)
-    const psn = store === 'PSN' ? product : undefined
-    const steam = store === 'Steam' ? product : !psn?.description ? await steamInfo(title, steamId).catch(() => undefined) : undefined
-    const info: GameInfo = {
-      ...steam, ...psn, description: psn?.description || steam?.description,
-      screenshots: psn?.screenshots.length ? psn.screenshots : steam?.screenshots ?? [],
-      times: times ?? undefined,
-    }
-    if (info.description) {
-      if (cache.size >= 256) cache.delete(cache.keys().next().value!)
-      cache.set(key, {value: info, expires: Date.now() + 3_600_000})
-    }
+    const key = JSON.stringify([store, steamId, title.toLowerCase()])
+    const info = await cache.load(key, async () => {
+      const [index, product] = await Promise.all([
+        loadTimes(),
+        (store === 'PSN' ? psnInfo(title) : steamInfo(title, steamId)).catch(() => undefined),
+      ])
+      const times = index && lookupTime(index.times, title, steamId)
+      const psn = store === 'PSN' ? product : undefined
+      const steam = store === 'Steam' ? product : !psn?.description ? await steamInfo(title, steamId).catch(() => undefined) : undefined
+      return {
+        ...steam, ...psn, description: psn?.description || steam?.description,
+        screenshots: psn?.screenshots.length ? psn.screenshots : steam?.screenshots ?? [],
+        times: times ?? undefined,
+      }
+    })
+    if (info.description) res.set('Cache-Control', 'public, max-age=3600')
     res.json(info)
   })
 }

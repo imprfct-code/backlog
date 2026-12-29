@@ -67,22 +67,49 @@ function storeGuestPlan(plan: PlayPlan | null) {
 function useTimes(games: Game[], enabled: boolean) {
   const [data, setData] = useState<GameMetadata | null>()
   const [attempt, setAttempt] = useState(0)
+  const previous = useRef<{ids: Map<string, string>, data: GameMetadata}>(null)
   const payload = useMemo(() => {
     const titles = [...new Set([...games, ...catalog].map(game => game.title))].slice(0, 20_000)
-    const steamIds = Object.fromEntries(games.filter(g => g.platform === 'Steam' && g.externalId)
-      .map(g => [g.title, g.externalId]))
-    return JSON.stringify({titles, steamIds})
+    const steamIds = new Map<string, string>()
+    for (const game of games) {
+      if (game.platform === 'Steam' && game.externalId) steamIds.set(game.title, game.externalId)
+    }
+    return JSON.stringify(titles.map(title => [title, steamIds.get(title) ?? '']))
   }, [games])
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      previous.current = null
+      setData(undefined)
+      return
+    }
     let active = true
-    setData(undefined)
-    api<GameMetadata>('/api/times', 'POST', JSON.parse(payload))
-      .then(result => {
-        if (result.tags) Object.setPrototypeOf(result.tags, null)
-        if (active) setData(result)
-      })
-      .catch(() => { if (active) setData(null) })
+    const ids = new Map<string, string>(JSON.parse(payload))
+    const cached = previous.current
+    const times: Record<string, GameTimes> = Object.create(null)
+    const tags: Record<string, string[]> = Object.create(null)
+    const titles: string[] = []
+    const steamIds: Record<string, string> = Object.create(null)
+    for (const [title, id] of ids) {
+      if (cached && cached.ids.get(title) === id) {
+        if (cached.data.times[title]) times[title] = cached.data.times[title]
+        if (cached.data.tags?.[title]) tags[title] = cached.data.tags[title]
+      } else {
+        titles.push(title)
+        if (id) steamIds[title] = id
+      }
+    }
+    async function load() {
+      if (titles.length) {
+        const result = await api<GameMetadata>('/api/times', 'POST', {titles, steamIds})
+        if (!active) return
+        Object.assign(times, result.times)
+        Object.assign(tags, result.tags)
+      }
+      const data = {times, tags}
+      previous.current = {ids, data}
+      setData(data)
+    }
+    load().catch(() => { if (active) setData(null) })
     return () => { active = false }
   }, [payload, attempt, enabled])
   return {times: data && data.times, tags: data?.tags, retryTimes: () => setAttempt(value => value + 1)}

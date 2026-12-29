@@ -37,7 +37,12 @@ if (development) {
   const vite = await createServer({ server: { middlewareMode: true, ws: { server } } })
   app.use(vite.middlewares)
 } else {
-  app.use(express.static('dist'))
+  app.use('/assets', express.static('dist/assets', {maxAge: '1y', immutable: true}))
+  app.use(express.static('dist', {
+    setHeaders(res, path) {
+      if (/\.(webp|png|jpg|svg)$/.test(path)) res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400')
+    },
+  }))
   app.get(['/library', '/wishlist', '/discover', '/tier-list', '/tier-list/:username', '/profile', '/profile/:username', '/statistics', '/year/:id', '/tier/:id'], (_req, res) => res.sendFile('index.html', {root: 'dist'}))
 }
 server.listen(port, host, () => console.log(`Backlog running on http://${host}:${port}`))

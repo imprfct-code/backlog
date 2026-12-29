@@ -1,4 +1,6 @@
+import { requestCache } from './cache.ts'
 import type { Source } from './shared.ts'
+import type { Wish } from './wishlist.ts'
 
 export type Regions = Record<Source, string>
 export type StoreSettings = { country: string | null, regions: Regions }
@@ -12,6 +14,34 @@ export type StorePrice = {
 
 export type GamePrices = Partial<Record<Source, StorePrice>> & { upcoming?: boolean, release?: number, failed?: boolean }
 export const priceBatchSize = 6
+
+type Product = Pick<Wish, 'title' | 'appId' | 'psnId'>
+export type LoadPrices = (games: Product[], regions: Regions) => Promise<GamePrices[]>
+
+export function priceKey({title, appId, psnId}: Product, regions: Regions) {
+  return JSON.stringify([regions.Steam, regions.PSN, title, appId, psnId])
+}
+
+export function cachePrices(load: LoadPrices, size: number, ttlMs: number): LoadPrices {
+  const cache = requestCache<GamePrices>(size, ttlMs, price => !price.failed)
+  return (games, regions) => {
+    const keys = games.map(game => priceKey(game, regions))
+    const pending = new Map<string, Promise<GamePrices>>()
+    const missing = new Map<string, Product>()
+    keys.forEach((key, i) => {
+      const hit = cache.get(key)
+      if (hit) pending.set(key, hit)
+      else missing.set(key, games[i])
+    })
+    if (missing.size) {
+      const batch = load([...missing.values()], regions)
+      Array.from(missing.keys()).forEach((key, i) => {
+        pending.set(key, cache.load(key, () => batch.then(prices => prices[i] ?? {failed: true})))
+      })
+    }
+    return Promise.all(keys.map(key => pending.get(key)!))
+  }
+}
 
 export const steamCountries = (
   'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +

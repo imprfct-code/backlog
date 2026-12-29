@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Bell, CheckCheck, Heart, MessageCircle, PartyPopper, Tag } from 'lucide-react'
 import type { Inbox, InboxItem, ReviewThread } from '../shared'
@@ -22,6 +22,7 @@ function summary(item: InboxItem) {
 
 export function Notifications() {
   const [unread, setUnread] = useState(0)
+  const checkedAt = useRef(0)
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<InboxItem[]>([])
   const [more, setMore] = useState(false)
@@ -33,7 +34,8 @@ export function Notifications() {
     if (open) return
     let active = true
     function refresh() {
-      if (document.hidden) return
+      if (document.hidden || Date.now() - checkedAt.current < 30_000) return
+      checkedAt.current = Date.now()
       api<Pick<Inbox, 'unread'>>('/api/notifications?count=1')
         .then(result => { if (active) setUnread(result.unread) }).catch(() => {})
     }
@@ -62,6 +64,7 @@ export function Notifications() {
 
   async function load(before?: number) {
     const result = await api<Inbox>('/api/notifications' + (before ? '?before=' + before : ''))
+    checkedAt.current = Date.now()
     setItems(before ? [...items, ...result.items] : result.items)
     setUnread(result.unread)
     setMore(result.more)
@@ -70,6 +73,7 @@ export function Notifications() {
   async function mark(item?: InboxItem) {
     const body = item ? {id: item.id} : {through: items[0].id}
     const result = await api<Pick<Inbox, 'unread'>>('/api/notifications/read', 'POST', body)
+    checkedAt.current = Date.now()
     setUnread(result.unread)
     setItems(items.map(row => !item || row.id === item.id ? {...row, seen: true} : row))
   }

@@ -59,8 +59,10 @@ export function useProgress(setGames: Dispatch<SetStateAction<Game[]>>, notify: 
   useEffect(() => {
     if (!linked.length || busy) return
     let active = true
+    let checkedAt = Date.now()
     async function refresh() {
-      if (document.hidden) return
+      if (document.hidden || Date.now() - checkedAt < 60_000) return
+      checkedAt = Date.now()
       const request = version.current
       const result = await api<Snapshot>('/api/sync?since=' + since).catch(() => null)
       if (active && result && request === version.current) apply(result)

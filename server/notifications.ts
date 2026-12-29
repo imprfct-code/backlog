@@ -24,6 +24,7 @@ export function registerNotifications(app: Express, db: Database) {
       FOREIGN KEY (user_id, game_id) REFERENCES games(user_id, id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS inbox ON events(user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS unread_events ON events(user_id) WHERE seen = 0;
     CREATE INDEX IF NOT EXISTS review_events ON events(game_id, kind, id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS one_like ON events(game_id, actor_id) WHERE kind = 'like';
   `)

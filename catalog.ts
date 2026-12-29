@@ -1,8 +1,22 @@
 import { upcoming } from './upcoming.ts'
 import type { CatalogGame, GameInput } from './shared.ts'
 
+export const watchDogs = {appId: 243470, cover: '/covers/243470.jpg'}
+
+export function steamCover(appId: number, file = 'library_600x900.jpg') {
+  if (appId === watchDogs.appId) return watchDogs.cover
+  return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/${file}`
+}
+
+export function coverSource({title, cover}: Pick<GameInput, 'title' | 'cover'>) {
+  // Older imports still point at Steam's retired poster.
+  if (cover.includes('/steam/apps/' + watchDogs.appId + '/') ||
+      (!cover && /^watch[ _]dogs[®™]?$/i.test(title))) return watchDogs.cover
+  return cover
+}
+
 export function validCover(value: string) {
-  if (!value || catalog.some(game => game.cover === value) || upcoming.some(game => game.cover === value)) return true
+  if (!value || value === watchDogs.cover || catalog.some(game => game.cover === value) || upcoming.some(game => game.cover === value)) return true
   if (!URL.canParse(value)) return false
   const url = new URL(value)
   return url.protocol === 'https:' && !url.username && !url.password && !url.port &&

@@ -2,7 +2,7 @@ import { Skeleton } from './Skeleton'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { catalogId } from '../catalog'
+import { catalogId, coverSource, watchDogs } from '../catalog'
 import type { GameInfo as Details, GameTimes } from '../shared'
 import { api } from './api'
 import { duration, gameEstimate } from './games'
@@ -31,15 +31,24 @@ export function GameLink({game, children, className, storeLinks}: {
   </>
 }
 
-function Gallery({images, game}: {images?: string[], game: Title}) {
+function Gallery({info, game}: {info?: Details, game: Title}) {
   const startX = useRef(0)
   const [index, setIndex] = useState(0)
   const [failed, setFailed] = useState<string[]>([])
-  const available = (images ?? []).filter(image => !failed.includes(image))
+  const [slow, setSlow] = useState(false)
+  const available = (info?.screenshots ?? []).filter(image => !failed.includes(image))
   if (!available.length) return <div className="game-backdrop">
     {game.cover && <img src={game.cover} alt=""/>}
   </div>
   const current = index % available.length
+  const original = available[current]
+  const preview = info?.previews?.[original]
+  const src = slow && preview ? preview : original
+  function failedImage(timedOut: boolean) {
+    if (!slow && preview && preview !== original) setSlow(true)
+    else if (timedOut) setFailed(info?.screenshots ?? [])
+    else setFailed([...failed, original])
+  }
   function move(step: number) {
     setIndex((current + step + available.length) % available.length)
   }
@@ -56,8 +65,8 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
     if (event.key === 'ArrowLeft') move(-1)
     if (event.key === 'ArrowRight') move(1)
   }}>
-    <ArtworkImage src={available[current]} alt={game.title + ' screenshot ' + (current + 1)} fetchPriority="high"
-      onError={() => setFailed([...failed, available[current]])}/>
+    <ArtworkImage src={src} alt={game.title + ' screenshot ' + (current + 1)} fetchPriority="high"
+      onError={() => failedImage(false)} onTimeout={() => failedImage(true)}/>
     {available.length > 1 && <>
       <button className="gallery-prev" aria-label="Previous screenshot" onClick={() => move(-1)}><ChevronLeft/></button>
       <button className="gallery-next" aria-label="Next screenshot" onClick={() => move(1)}><ChevronRight/></button>
@@ -69,7 +78,8 @@ function Gallery({images, game}: {images?: string[], game: Title}) {
 function gameInfoPath(game: Title) {
   const store = game.platform === 'PSN' ? 'PSN' : 'Steam'
   const steamId = (game.platform === 'Steam' && game.externalId) || game.appId ||
-    game.cover.match(/\.steamstatic\.com\/.*?apps\/(\d+)\//)?.[1] || catalogId(game)
+    game.cover.match(/\.steamstatic\.com\/.*?apps\/(\d+)\//)?.[1] ||
+    (coverSource(game) === watchDogs.cover ? watchDogs.appId : catalogId(game))
   const query = new URLSearchParams({title: game.title, store})
   if (steamId && /^[1-9]\d{0,9}$/.test(String(steamId))) query.set('steamId', String(steamId))
   return '/api/game-info?' + query
@@ -80,7 +90,7 @@ export function StoreCover({game, onFound}: {
   onFound?: (cover: string) => void
 }) {
   const [cover, setCover] = useState('')
-  if (game.cover || cover) return <Cover game={{title: game.title, cover: game.cover || cover}}/>
+  if (coverSource(game) || cover) return <Cover game={{title: game.title, cover: game.cover || cover}}/>
   return <CoverPlaceholder title={game.title} find={() => {
     api<Details>(gameInfoPath(game)).then(info => {
       if (!info.cover) return
@@ -108,11 +118,11 @@ export function GameInfo({game, times, children, notes, storeLinks}: {
   const main = gameEstimate({...game, hours: game.hours ?? null}, length)?.minutes
   const release = info?.release ?? game.release
   const genre = game.genre || info?.genre
-  const artwork = {title: game.title, cover: game.cover || info?.cover || ''}
+  const artwork = {title: game.title, cover: coverSource(game) || info?.cover || ''}
   const fallback = store === 'PSN' ? 'https://store.playstation.com/en-us/search/' + encodeURIComponent(game.title)
     : 'https://store.steampowered.com/search/?term=' + encodeURIComponent(game.title)
   return <article className="game-info">
-    <Gallery key={url + attempt} images={info?.screenshots} game={artwork}/>
+    <Gallery key={url + attempt} info={info} game={artwork}/>
     <div className="info-content">
       <header>
         <span className="poster"><Cover game={artwork}/></span>

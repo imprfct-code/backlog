@@ -1,6 +1,6 @@
 import type { Express } from 'express'
 import { z } from 'zod'
-import { priceBatchSize, psnLanguages, steamCountries, storeRegions, type GamePrices, type Regions, type StorePrice } from '../stores.ts'
+import { cachePrices, priceBatchSize, psnLanguages, steamCountries, storeRegions, type GamePrices, type Regions, type StorePrice } from '../stores.ts'
 import { requireUser } from './auth.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
@@ -157,27 +157,7 @@ export function registerRegions(app: Express, db: Database) {
 }
 
 export function registerPrices(app: Express, db: Database, getRegions: (user: string) => Regions) {
-  const cache = new Map<string, { prices: GamePrices, expires: number }>()
-  async function pricesFor(games: Game[], regions: Regions) {
-    const keys = games.map(game => JSON.stringify([regions, game.title, game.appId, game.psnId]))
-    const prices = keys.map(key => {
-      const cached = cache.get(key)
-      return cached && cached.expires > Date.now() ? cached.prices : undefined
-    })
-    const missing = games.flatMap((_, i) => prices[i] ? [] : [i])
-    if (missing.length) {
-      const fresh = await loadPrices(missing.map(i => games[i]), regions)
-      missing.forEach((index, i) => {
-        const item = fresh[i]
-        prices[index] = item
-        if (item.failed) return
-        if (cache.size >= 2048) cache.delete(cache.keys().next().value!)
-        cache.set(keys[index], { prices: item, expires: Date.now() + 900_000 })
-      })
-    }
-    return prices.map(item => item ?? {failed: true})
-  }
-
+  const pricesFor = cachePrices(loadPrices, 2048, 15 * 60_000)
   const alerts = watchWishlist(db, getRegions, pricesFor)
   const limit = limitRequests(db, 'prices', {
     limit: 40, windowMs: 60_000, message: 'Too many price requests. Try again in a minute.',

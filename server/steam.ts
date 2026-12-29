@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { steamCover } from '../catalog.ts'
 import type { Game, ImportedGame } from '../shared.ts'
 
 const achievements = z.array(z.object({ achieved: z.union([z.literal([0, 1]), z.boolean()]) }))
@@ -41,7 +42,7 @@ function toGame(game: SteamGame): ImportedGame {
   const imported: ImportedGame = {
     externalId: String(game.appid),
     title: game.name || `Steam app ${game.appid}`,
-    cover: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/library_600x900.jpg`,
+    cover: steamCover(game.appid),
     minutes: game.playtime_forever,
   }
   if (game.rtime_last_played) imported.lastPlayed = game.rtime_last_played * 1000

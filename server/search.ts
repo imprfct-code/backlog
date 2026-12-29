@@ -1,5 +1,7 @@
 import type { Express } from 'express'
 import { z } from 'zod'
+import { steamCover } from '../catalog.ts'
+import { requestCache } from '../cache.ts'
 import type { Wish } from '../wishlist.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
@@ -64,7 +66,7 @@ async function loadStoreDetails(games: Wish[]) {
     if (!game) continue
     const path = item.assets?.library_capsule
     if (path && /^[a-z0-9_/-]+\.(jpg|png|webp)$/i.test(path)) {
-      game.cover = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + item.id + '/' + path
+      game.cover = steamCover(item.id, path)
     }
     game.release = releaseLabel(item.release)
   }
@@ -83,8 +85,7 @@ export async function steamProducts(term: string, country = 'US') {
     const appId = Number(item.logo.match(/\/apps\/(\d{1,10})\//)?.[1])
     const title = item.name.replaceAll('&amp;', '&').trim()
     if (!appId || !title || title.length > 256) continue
-    const cover = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`
-    games.push({ appId, title, cover })
+    games.push({ appId, title, cover: steamCover(appId) })
     if (games.length === 10) break
   }
   return games
@@ -98,8 +99,10 @@ async function searchSteam(term: string) {
 }
 
 export function registerSearch(app: Express, db: Database) {
+  const cache = requestCache<Wish[]>(256, 5 * 60_000, games => games.length > 0)
   const limit = limitRequests(db, 'search', {
     limit: 30,
+    standardHeaders: false,
     windowMs: 60_000,
     message: 'Too many searches. Try again in a minute.',
   })
@@ -116,7 +119,9 @@ export function registerSearch(app: Express, db: Database) {
       return
     }
     try {
-      const games = platform === 'PSN' ? await searchPsn(data) : await searchSteam(data)
+      const games = await cache.load(platform + ':' + data.toLowerCase(), () =>
+        platform === 'PSN' ? searchPsn(data) : searchSteam(data))
+      if (games.length) res.set('Cache-Control', 'public, max-age=300')
       res.json({ games })
     } catch {
       res.status(502).json({ error: platform + ' search is unavailable. Try again later or add the game manually.' })

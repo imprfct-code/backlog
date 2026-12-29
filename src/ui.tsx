@@ -1,7 +1,8 @@
 import * as motion from 'motion/react-m'
-import { createContext, type PointerEvent, type RefObject, useEffect, useRef, useState, type ReactNode, type ComponentProps } from 'react'
+import { createContext, type PointerEvent, type RefObject, useEffect, useEffectEvent, useRef, useState, type ReactNode, type ComponentProps } from 'react'
 import { Gamepad2, Heart, Infinity as InfinityIcon, X } from 'lucide-react'
 import { siEpicgames, siNintendoswitch, siPlaystation, siSteam, siXbox } from 'simple-icons'
+import { coverSource, watchDogs } from '../catalog'
 import { type GameInput, type Platform, type Status } from '../shared'
 
 export const DialogContainer = createContext<RefObject<HTMLDialogElement | null> | undefined>(undefined)
@@ -106,9 +107,37 @@ export function PlatformIcon({platform}: {platform: Platform}) {
   )
 }
 
-export function ArtworkImage(props: ComponentProps<'img'>) {
-  return <img {...props} key={props.src} decoding="async" data-pending=""
-    onLoad={event => event.currentTarget.removeAttribute('data-pending')}/>
+type ArtworkProps = Omit<ComponentProps<'img'>, 'onError'> & {onError?: () => void, onTimeout?: () => void}
+
+export function ArtworkImage({onError, onTimeout, ...props}: ArtworkProps) {
+  const ref = useRef<HTMLImageElement>(null)
+  const timeout = useEffectEvent(() => (onTimeout ?? onError)?.())
+  useEffect(() => {
+    const image = ref.current
+    if (!image || image.complete || !props.src?.startsWith('https://')) return
+    let timer: number
+    // Lazy images can stay offscreen for minutes before the browser requests them.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      timer = window.setTimeout(() => {
+        if (image.complete) return
+        image.removeAttribute('data-pending')
+        timeout()
+      }, 6000)
+    })
+    observer.observe(image)
+    return () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
+  }, [props.src])
+  return <img {...props} key={props.src} ref={ref} decoding="async" data-pending=""
+    onLoad={event => event.currentTarget.removeAttribute('data-pending')}
+    onError={event => {
+      event.currentTarget.removeAttribute('data-pending')
+      onError?.()
+    }}/>
 }
 
 export function CoverPlaceholder({title, find}: {title: string, find?: () => void}) {
@@ -119,12 +148,14 @@ export function CoverPlaceholder({title, find}: {title: string, find?: () => voi
 
 export function Cover({game}: {game: Pick<GameInput, 'title' | 'cover'>}) {
   const [missing, setMissing] = useState('')
-  if (!game.cover || missing === game.cover) {
+  const src = coverSource(game)
+  if (!src || missing === src) {
     const id = game.cover.match(/steamstatic\.com\/store_item_assets\/steam\/apps\/(\d+)\/library_600x900\.jpg$/)?.[1]
     if (id) return <SteamHeader appId={id} title={game.title}/>
     return <CoverPlaceholder title={game.title}/>
   }
-  return <ArtworkImage src={game.cover} alt="" loading="lazy" onError={() => setMissing(game.cover)} />
+  return <ArtworkImage src={src} alt="" loading="lazy" onError={() => setMissing(src)}
+    style={src === watchDogs.cover ? {objectFit: 'contain', background: '#101016'} : undefined}/>
 }
 
 export function GameStatus({status, iconOnly = false}: {status: Status, iconOnly?: boolean}) {
@@ -139,7 +170,7 @@ function SteamHeader({appId, title}: {appId: string, title: string}) {
   if (failed) return <CoverPlaceholder title={title}/>
   const url = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + appId + '/header.jpg'
   return <span className="steam-header">
-    <img src={url} alt="" onError={() => setFailed(true)}/>
+    <ArtworkImage src={url} alt="" onError={() => setFailed(true)}/>
     <img src={url} alt=""/>
   </span>
 }
