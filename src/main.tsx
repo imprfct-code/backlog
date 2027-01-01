@@ -12,7 +12,7 @@ import { useStoreRegions } from './useStoreRegions'
 import { useLists } from './useLists'
 import { useProgress } from './useProgress'
 import { useNavigation } from './navigation'
-import { NowPlaying, Landscape } from './NowPlaying'
+import { Landscape } from './SceneDetails'
 import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type CatalogGame, type Game, type GameChanges, type GameInput, type GameStats, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
 import { api } from './api'
 import { trackEdit } from '../activity'
@@ -33,11 +33,12 @@ import './mobile.css'
 
 type Session = {user: User | null}
 type LibraryData = {
-  games: Game[], hidden: number[], plan: PlayPlan | null, board: TierBoard,
+  games: Game[], hidden: number[], playingOrder: string[], plan: PlayPlan | null, board: TierBoard,
   shareId: string | null, lists: GameList[], sync: SyncStatus
 }
 type GameMetadata = {times: Record<string, GameTimes>, tags?: Record<string, string[]>, stats?: Record<string, GameStats>}
 const guestPlanKey = 'backlog.guest.plan'
+const guestPlayingOrderKey = 'backlog.guest.playing-order'
 const pages = {
   Discover: () => import('./Feed'),
   Profile: () => import('./Profile'),
@@ -51,6 +52,7 @@ function preload(page: Page) {
   void pages[page]().catch(() => {})
 }
 
+const NowPlaying = lazy(() => import('./NowPlaying'))
 const QuickStart = lazy(() => import('./QuickStart').then(module => ({default: module.QuickStart})))
 const StarterShelf = lazy(() => import('./QuickStart').then(module => ({default: module.StarterShelf})))
 const Feed = lazy(pages.Discover)
@@ -158,6 +160,8 @@ function App() {
   const progress = useProgress(setGames, setNotice, announce)
   const [revision, setRevision] = useState(0)
   const [playingId, setPlayingId] = useState<string>()
+  const [playingOrder, setPlayingOrder] = useState<string[]>([])
+  const orderSave = useRef(Promise.resolve())
   const [guide, setGuide] = useState(false)
   const [focus, setFocus] = useState('')
   const [filter, setFilter] = useState<PickFilter>({mode: 'all'})
@@ -207,12 +211,15 @@ function App() {
       sync: undefined,
       shareId: null,
       hidden: JSON.parse(localStorage.getItem('backlog.guest.hidden') ?? '[]'),
+      playingOrder: JSON.parse(localStorage.getItem(guestPlayingOrderKey) ?? '[]'),
       plan: JSON.parse(localStorage.getItem(guestPlanKey) ?? 'null'),
     }
     if (request !== libraryVersion.current) return
     lists.load(next.user ? library.lists ?? [] : undefined)
     progress.load(library.sync)
     setPlan(library.plan)
+    setPlayingId(undefined)
+    setPlayingOrder(library.playingOrder ?? [])
     if (next.user) setBoard(library.board)
     else {
       try { setBoard(guestBoard()) }
@@ -306,6 +313,17 @@ function App() {
     setPlayingId(game.id)
     announce('Now playing ' + game.title)
     showLibrary()
+  }
+
+  function reorderPlaying(ids: string[]) {
+    setPlayingOrder(ids)
+    orderSave.current = orderSave.current.then(async () => {
+      if (version !== libraryVersion.current) return
+      if (user) await api('/api/games/playing-order', 'PUT', {ids})
+      else localStorage.setItem(guestPlayingOrderKey, JSON.stringify(ids))
+    }).catch(() => {
+      if (version === libraryVersion.current) setNotice('Could not save your game order.')
+    })
   }
 
   function replace(next: Game[]) {
@@ -449,21 +467,23 @@ function App() {
           <TopBar preload={preload} user={user} page={page} open={open} navigate={navigate}
             showPickers={!showGuide} background={showScene && background.control}/>
         </div>
-        {showGuide ? <Suspense fallback={<Skeleton view="spotlight"/>}>
-          <QuickStart games={games} dismiss={dismissGuide}
+        <Suspense fallback={<Skeleton view="spotlight"/>}>
+          {showGuide ? <QuickStart games={games} dismiss={dismissGuide}
             open={panel => {
               if (games.length) dismissGuide()
               open(panel)
             }}
-            navigate={next => { dismissGuide(); navigate(next) }}/>
-        </Suspense> : showScene && (preparingPicks && !wishes.failed ? <Skeleton view="spotlight"/> :
+            navigate={next => { dismissGuide(); navigate(next) }}/> :
+          showScene && (preparingPicks && !wishes.failed ? <Skeleton view="spotlight"/> :
           <NowPlaying key={page} games={games}
             discover={page === 'Discover'} times={times ?? {}}
             featured={!suggest || taste.featured.length || taste.selected || taste.mode !== 'all'
               ? taste.featured : featured.filter(game => !taste.known(game))}
             upNext={featuredGame} planned={!!upNext} playingId={playingId} selectPlaying={setPlayingId}
+            playingOrder={playingOrder} reorderPlaying={reorderPlaying}
             open={openGame}
             start={startPlaying} add={add}/>)}
+        </Suspense>
       </div>
       <main key={page}>
         {page === 'Tier list' && <h1 className="section-title">{page}</h1>}

@@ -223,12 +223,17 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
+.playing-picks [role=group] { display: flex; gap: inherit; }
 .playing-picks .mini {
+  cursor: grab;
+  touch-action: auto !important;
   flex: none;
   width: 42px;
   border-radius: 5px;
   transition: opacity .2s, translate .2s;
 }
+.playing-picks .mini:active { cursor: grabbing; }
+.playing-picks .mini > * { pointer-events: none; }
 .playing-picks .mini[aria-pressed=true] { outline: 2px solid #ffd2b5; outline-offset: 2px; }
 .playing-picks .mini[aria-pressed=false]:not(:hover, :focus-visible) { opacity: .74; }
 .playing-picks .mini:is(:hover, :focus-visible) { translate: 0 -2px; }

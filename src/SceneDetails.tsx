@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { Heart } from 'lucide-react'
-import type { scenes } from '../profile'
+import { scenes } from '../profile'
 import './scene-details.css'
+import './scene.css'
 
 type Scene = typeof scenes[number]['id']
+
+export function Landscape({url}: {url: string}) {
+  const scene = scenes.find(item => item.url === url)
+  return (
+    <div className="landscape" data-scene-id={scene && 'focus' in scene ? scene.id : undefined} aria-hidden="true">
+      <div className="scenery" style={{backgroundImage: url ? 'url("' + url + '")' : 'none'}}>
+        {scene && <SceneDetails key={url} scene={scene.id}/>}
+      </div>
+    </div>
+  )
+}
 
 export function SceneDetails({scene, position}: {scene: Scene, position?: number}) {
   const [spark, setSpark] = useState(0)

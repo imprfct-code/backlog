@@ -1,14 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import * as motion from 'motion/react-m'
 import { Clock3, Plus, Shuffle, ThumbsDown } from 'lucide-react'
 import { PixelIcon } from './PixelIcon'
-import { SceneDetails } from './SceneDetails'
-import { scenes } from '../profile'
 import type { CatalogGame, Game, GameTimes } from '../shared'
 import { Cover, Modal, MoreButton, PlatformIcon } from './ui'
 import { duration, gameEstimate, matchesTitle, timeLeft } from './games'
 import { localDate } from './plan'
 import { useRecommendations } from './Recommendations'
-import './scene.css'
 
 type Props = {
   games: Game[]
@@ -19,20 +17,11 @@ type Props = {
   planned: boolean
   playingId?: string
   selectPlaying: (id: string) => void
+  playingOrder: string[]
+  reorderPlaying: (ids: string[]) => void
   open: (game: Game | CatalogGame) => void
   start: (game: Game) => Promise<void>
   add: () => void
-}
-
-export function Landscape({url}: {url: string}) {
-  const scene = scenes.find(item => item.url === url)
-  return (
-    <div className="landscape" data-scene-id={scene && 'focus' in scene ? scene.id : undefined} aria-hidden="true">
-      <div className="scenery" style={{backgroundImage: url ? 'url("' + url + '")' : 'none'}}>
-        {scene && <SceneDetails key={url} scene={scene.id}/>}
-      </div>
-    </div>
-  )
 }
 
 function FeaturedCover({game, open}: {game: Game | CatalogGame, open: Props['open']}) {
@@ -41,9 +30,51 @@ function FeaturedCover({game, open}: {game: Game | CatalogGame, open: Props['ope
   </button>
 }
 
-function PlayingShelf({games, times, open, choose, playingId, selectPlaying}: Pick<Props, 'games' | 'times' | 'open' | 'playingId' | 'selectPlaying'> & {choose: ReactNode}) {
+type ShelfProps = Pick<Props, 'games' | 'times' | 'open' | 'playingId' | 'selectPlaying' | 'reorderPlaying'> & {choose: ReactNode}
+
+function allowShelfSwipe(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return
+  const shelf: HTMLDivElement = event.currentTarget
+  const delay = shelf.scrollWidth > shelf.clientWidth ? 180 : 0
+  const listeners = new AbortController()
+  const {signal} = listeners
+  shelf.addEventListener('touchmove', move => {
+    const touch = move.touches[0]
+    const vertical = Math.abs(touch.clientY - event.clientY) > Math.abs(touch.clientX - event.clientX)
+    if (move.timeStamp - event.timeStamp < delay || vertical) listeners.abort()
+    else if (move.cancelable) move.preventDefault()
+  }, {passive: false, signal})
+  shelf.addEventListener('touchend', () => listeners.abort(), {signal})
+  shelf.addEventListener('touchcancel', () => listeners.abort(), {signal})
+}
+
+function PlayingShelf({games, times, open, choose, playingId, selectPlaying, reorderPlaying}: ShelfProps) {
+  const [preview, setPreview] = useState<Game[]>()
+  const row = useRef<HTMLDivElement>(null)
+  const picks = preview ?? games
   const game = games.find(item => item.id === playingId) ?? games[0]
   const left = timeLeft(game, times[game.title])
+
+  function finish(next = preview) {
+    setPreview(undefined)
+    if (!next || next.every((item, index) => item.id === games[index]?.id)) return
+    selectPlaying(game.id)
+    reorderPlaying(next.map(item => item.id))
+  }
+
+  function drop(id: string, offset: number) {
+    const group = row.current
+    const from = games.findIndex(item => item.id === id)
+    if (!group || from < 0) return setPreview(undefined)
+    // A fast drag can cross several covers between animation frames.
+    const [first, second] = group.querySelectorAll('button')
+    const step = second.offsetLeft - first.offsetLeft
+    const to = Math.max(0, from + Math.round(offset / step))
+    const next = [...games]
+    next.splice(from, 1)
+    next.splice(to, 0, games[from])
+    finish(next)
+  }
 
   return <>
     <FeaturedCover game={game} key={game.id} open={open}/>
@@ -57,39 +88,44 @@ function PlayingShelf({games, times, open, choose, playingId, selectPlaying}: Pi
         {!!game.minutes && <span>{duration(game.minutes)} played</span>}
         {!!left && <span>~{duration(left > 90 ? Math.round(left / 60) * 60 : left)} left</span>}
       </p>
-      <div className="playing-picks" role="group" aria-label="Choose a game in progress"
-        onKeyDown={event => {
-          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
-          const current = event.target
-          if (!(current instanceof HTMLButtonElement)) return
-          event.preventDefault()
-          const next = event.key === 'ArrowRight' ? current.nextElementSibling : current.previousElementSibling
-          if (next instanceof HTMLButtonElement && next.hasAttribute('aria-pressed')) {
-            next.focus()
-            next.click()
-          }
-        }}>
-        {games.length > 1 && games.map(item =>
-          <button key={item.id} className="mini" aria-pressed={game === item} title={item.title + ' on ' + item.platform}
-            aria-label={'Show ' + item.title + ' on ' + item.platform}
+      <motion.div className="playing-picks" layoutScroll onPointerDown={allowShelfSwipe}>
+        {games.length > 1 && <motion.Reorder.Group as="div" ref={row} axis="x" values={picks} onReorder={setPreview}
+          role="group" aria-label="Choose a game in progress" onBlur={() => finish()}
+          onKeyDown={event => {
+            if (event.key === 'Escape') setPreview(undefined)
+            if (event.key === ' ' && !event.repeat) finish()
+            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+            const focused = event.currentTarget.querySelector<HTMLButtonElement>('button:focus')
+            if (focused !== event.target) focused?.click()
+          }}>
+          {picks.map(item => <motion.Reorder.Item as="button" key={item.id} value={item} className="mini"
+            aria-pressed={game.id === item.id} aria-label={'Show ' + item.title + ' on ' + item.platform}
+            title={item.title + ' on ' + item.platform + ' · Drag to reorder'}
+            aria-description="Press Space, move with the arrow keys, then press Space to drop or Escape to cancel."
+            whileDrag={{scale: 1.06, opacity: 1}} dragMomentum={false}
+            onDragEnd={(event, {offset}) => event.type === 'pointercancel' ? setPreview(undefined) : drop(item.id, offset.x)}
             onClick={() => selectPlaying(item.id)}>
             <Cover game={item}/>
-          </button>
-        )}
+          </motion.Reorder.Item>)}
+        </motion.Reorder.Group>}
         {choose}
-      </div>
+      </motion.div>
     </div>
   </>
 }
 
-export function NowPlaying({games, times, discover, featured, upNext, planned, playingId, selectPlaying, open, start, add}: Props) {
+export default function NowPlaying({
+  games, times, discover, featured, upNext, planned, playingId, selectPlaying, playingOrder, reorderPlaying, open, start, add,
+}: Props) {
   const {dismiss} = useRecommendations()
   const [query, setQuery] = useState<string>()
   const [shown, setShown] = useState(80)
   const [cursor, setCursor] = useState(() => Date.parse(localDate()) / 86_400_000)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const playing = games.filter(game => game.status === 'Playing').sort((a,b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+  const rank = new Map(playingOrder.map((id, index) => [id, index]))
+  const playing = games.filter(game => game.status === 'Playing').sort((a, b) =>
+    (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size) || (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
   const showPlaying = !discover && playing.length > 0
   const active = discover ? featured[cursor % (featured.length || 1)] : upNext
   const activeKey = active && ('id' in active ? active.id : active.appId)
@@ -124,7 +160,8 @@ export function NowPlaying({games, times, discover, featured, upNext, planned, p
 
   return (
     <section className={showPlaying ? 'spotlight playing' : 'spotlight'} aria-label={discover ? 'Featured games' : 'Now playing'}>
-      {showPlaying ? <PlayingShelf games={playing} open={open} times={times} choose={choose} playingId={playingId} selectPlaying={selectPlaying}/> : <>
+      {showPlaying ? <PlayingShelf games={playing} open={open} times={times} choose={choose}
+        playingId={playingId} selectPlaying={selectPlaying} reorderPlaying={reorderPlaying}/> : <>
         {active && <FeaturedCover game={active} key={activeKey} open={open}/>}
         <div className="spotlight-text">
           <div className="feature-label"><PixelIcon name={discover ? 'star' : 'pad'}/>{discover ? "Tonight’s pick" : planned ? 'Up next in your plan' : active ? 'Up next' : 'Now playing'}</div>

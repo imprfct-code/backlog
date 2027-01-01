@@ -145,6 +145,10 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
       WHERE json_extract(game, '$.review.isPublic') = 1;
     CREATE VIEW IF NOT EXISTS visible_games AS
       SELECT rowid AS game_rowid, * FROM games WHERE json_extract(game, '$.hidden') IS NOT 1;
+    CREATE TABLE IF NOT EXISTS playing_order (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      ids TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS removed_games (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       platform TEXT NOT NULL,
@@ -162,6 +166,14 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
     );
   `)
   const select = db.prepare('SELECT game FROM games WHERE user_id = ? ORDER BY rowid DESC')
+  const playingOrder = db.prepare('SELECT ids FROM playing_order WHERE user_id = ?')
+  const savePlayingOrder = db.prepare(`
+    INSERT INTO playing_order (user_id, ids)
+    SELECT ?1, ?2 WHERE json_array_length(?2) = (
+      SELECT count(*) FROM visible_games WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2))
+    )
+    ON CONFLICT (user_id) DO UPDATE SET ids = excluded.ids RETURNING user_id
+  `)
   const platformGames = db.prepare("SELECT game FROM games WHERE user_id = ? AND json_extract(game, '$.platform') = ?")
   const find = db.prepare('SELECT game FROM games WHERE user_id = ? AND id = ?')
   const remove = db.prepare('DELETE FROM games WHERE user_id = ? AND id = ?')
@@ -213,7 +225,9 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
   function readLibrary(userId: string) {
     const games = list(userId)
     const hidden = exclusions.all(userId, 'Catalog').map(row => Number(row.external_id))
+    const order = playingOrder.get(userId)
     return {games, hidden, lists: readLists(db, userId), plan: readPlan(db, userId, games),
+      playingOrder: order ? JSON.parse(order.ids as string) : [],
       ...readTiers(db, userId), sync: progress.status(userId)}
   }
 
@@ -228,6 +242,15 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
 
   app.get('/api/games', requireUser, (_req, res) => {
     res.json(readLibrary(res.locals.user.id))
+  })
+
+  app.put('/api/games/playing-order', requireUser, (req, res) => {
+    const { data } = selection.safeParse(req.body)
+    if (!data || !savePlayingOrder.get(res.locals.user.id, JSON.stringify(data.ids))) {
+      res.status(400).json({ error: 'Choose games from your library.' })
+      return
+    }
+    res.sendStatus(204)
   })
 
   app.post('/api/games', requireUser, (req, res) => {

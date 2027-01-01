@@ -54,7 +54,7 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
     },
   }))
   app.use(['/api/import', '/api/times', '/api/lists'], express.json({ limit: '12mb' }))
-  app.use(['/api/tiers', '/api/games/status', '/api/games/visibility', '/api/games/delete'], express.json({ limit: '2mb' }))
+  app.use(['/api/tiers', '/api/games/status', '/api/games/visibility', '/api/games/delete', '/api/games/playing-order'], express.json({ limit: '2mb' }))
   app.use('/api/background', express.json({ limit: '3mb' }))
   app.use('/api/profile', express.json({ limit: '4mb' }))
   app.use('/api/avatar', express.json({ limit: '400kb' }))
