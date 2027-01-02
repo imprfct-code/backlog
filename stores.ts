@@ -12,7 +12,12 @@ export type StorePrice = {
   url: string
 }
 
-export type GamePrices = Partial<Record<Source, StorePrice>> & { upcoming?: boolean, release?: number, failed?: boolean }
+export type GamePrices = Partial<Record<Source, StorePrice>> & {
+  upcoming?: boolean
+  release?: number
+  releaseLabel?: string
+  failed?: boolean
+}
 export const priceBatchSize = 6
 
 type Product = Pick<Wish, 'title' | 'appId' | 'psnId'>

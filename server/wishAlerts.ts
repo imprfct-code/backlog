@@ -17,7 +17,7 @@ export function watchWishlist(db: Database, getRegions: (user: string) => Region
   const next = db.prepare('SELECT user_id, next_check FROM wishlist ORDER BY next_check LIMIT 1')
   const due = db.prepare('SELECT wish FROM wishlist WHERE user_id = ? AND next_check <= ? ORDER BY next_check LIMIT ?')
   const find = db.prepare('SELECT rowid, wish, price_state, next_check FROM wishlist WHERE user_id = ? AND title_key = ? AND app_id IS ?')
-  const save = db.prepare('UPDATE wishlist SET price_state = ?, next_check = ? WHERE rowid = ?')
+  const save = db.prepare('UPDATE wishlist SET price_state = ?, next_check = ?, wish = ? WHERE rowid = ?')
   const notify = db.prepare('INSERT INTO events (user_id, kind, wish_title, body, created_at) VALUES (?, ?, ?, ?, ?)')
 
   function record(user: string, games: Product[], regions: Regions, prices: GamePrices[]) {
@@ -53,8 +53,13 @@ export function watchWishlist(db: Database, getRegions: (user: string) => Region
         }
         if (deals.length) notify.run(user, 'sale', wish.title, deals.join('  /  '), now)
         const snapshot = JSON.stringify(state)
-        if (snapshot === row.price_state && Number(row.next_check) > now && !price.failed) return
-        save.run(snapshot, now + (price.failed ? 15 : 180) * 60_000, Number(row.rowid))
+        if (price.upcoming === false) delete wish.release
+        else if (wish.appId && price.releaseLabel) wish.release = price.releaseLabel
+        const updated = JSON.stringify(wish)
+        const nextCheck = now + (price.failed ? 1 : 3) * 60 * 60_000
+        if (updated === row.wish && snapshot === row.price_state && Number(row.next_check) > now &&
+            (!price.failed || Number(row.next_check) <= nextCheck)) return
+        save.run(snapshot, nextCheck, updated, Number(row.rowid))
       })
     })
   }
@@ -68,7 +73,7 @@ export function watchWishlist(db: Database, getRegions: (user: string) => Region
       const regions = getRegions(user)
       record(user, games, regions, await load(games, regions))
     }
-    const idle = Date.now() + 5 * 60_000
+    const idle = Date.now() + 60 * 60_000
     return Math.min(idle, Math.max(Number(next.get()?.next_check ?? idle), Date.now() + 30_000))
   }
 

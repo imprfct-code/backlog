@@ -2,30 +2,12 @@ import { handleAsNodeRequest } from 'cloudflare:node'
 import { DurableObject } from 'cloudflare:workers'
 import { createApp } from './app.ts'
 import { cloudDatabase } from './database.ts'
-import { mergeReleases, upcomingGames } from './discovery.ts'
-import { assetTimes, catalogVersion, type TimeLoader } from './times.ts'
-import type { DiscoveryGame } from '../shared.ts'
+import { assetTimes, catalogVersion } from './times.ts'
 
 interface Env {
-  ASSETS: Fetcher
+  CATALOG: Fetcher
   BACKLOG: DurableObjectNamespace<Backlog>
   APP_ORIGIN?: string
-}
-
-function liveDiscovery(ctx: DurableObjectState, load: TimeLoader['discovery']) {
-  type Schedule = {games: DiscoveryGame[], expires: number}
-  let retryAfter = 0
-  return async () => {
-    const [bundled, saved] = await Promise.all([load(), ctx.storage.get<Schedule>('upcoming').catch(() => undefined)])
-    const now = Date.now()
-    if (now >= (saved?.expires ?? 0) && now >= retryAfter) {
-      retryAfter = now + 15 * 60_000
-      ctx.waitUntil(upcomingGames().then(games => {
-        if (games.length) return ctx.storage.put('upcoming', {games, expires: now + 86_400_000})
-      }).catch(() => {}))
-    }
-    return saved && bundled ? mergeReleases(bundled, saved.games) : bundled
-  }
 }
 
 export class Backlog extends DurableObject<Env> {
@@ -34,10 +16,9 @@ export class Backlog extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    const catalog = assetTimes(env.ASSETS)
     const {app, syncNext} = createApp({
       db: cloudDatabase(ctx.storage),
-      loadTimes: {...catalog, discovery: liveDiscovery(ctx, catalog.discovery)},
+      loadTimes: assetTimes(env.CATALOG),
       origins: env.APP_ORIGIN ? [new URL(env.APP_ORIGIN).origin] : undefined,
       trustProxy: true,
     })

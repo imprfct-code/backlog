@@ -1,6 +1,7 @@
 import type { Express } from 'express'
 import { z } from 'zod'
 import { steamCover } from '../catalog.ts'
+import { upcoming } from '../upcoming.ts'
 import { requestCache } from '../cache.ts'
 import type { Wish } from '../wishlist.ts'
 import type { Database } from './database.ts'
@@ -37,7 +38,7 @@ const storeItem = z.object({
   }).optional(),
 })
 
-function releaseLabel(release: z.infer<typeof storeItem>['release']) {
+export function releaseLabel(release: z.infer<typeof storeItem>['release']) {
   if (!release?.is_coming_soon) return
   if (!release.steam_release_date) return 'Coming soon'
   const date = new Date(release.steam_release_date * 1000)
@@ -96,8 +97,8 @@ async function steamResults(params: Record<string, string>, country: string) {
 
 export async function mostWishlisted() {
   const games = await steamResults({ filter: 'popularwishlist', count: '100' }, 'US')
-  const ids = games.map(game => game.appId).filter(Boolean)
-  return ids.length ? steamItems(ids, 'US', 'discovery') : []
+  const ids = new Set([...upcoming, ...games].map(game => game.appId).filter(Boolean))
+  return steamItems([...ids].slice(0, 100), 'US', 'discovery')
 }
 
 export async function steamProducts(term: string, country = 'US') {

@@ -1,7 +1,6 @@
 import { catalog, catalogId } from '../catalog.ts'
 import type { CatalogGame, DiscoveryGame, Game, GameStats } from '../shared.ts'
 import { releaseKey, tierKey, tierLibrary, type TierBoard } from '../tiers.ts'
-import { upcoming } from '../upcoming.ts'
 import { releaseDate, type Dismissal, type Wish } from '../wishlist.ts'
 import { playStyle, type GameRole } from './playStyle.ts'
 
@@ -448,9 +447,7 @@ export function recommendations(input: Inputs) {
   const picks = suggest && (mode !== 'all' || sources.length || profile.hasWishes)
     ? discover(pool, known, rank, describe) : []
   const featured = picks.length > 6 ? picks.slice(6, 18) : picks
-  const announced = suggest ? discovery.filter(game => game.release && releaseDate(game.release)) : []
-  const coming = suggest ? [...announced, ...upcoming.filter(game => releaseDate(game.release))
-    .map(game => ({...game, hours: null, tags: tags?.[game.title] ?? []}))] : []
+  const coming = suggest ? discovery.filter(game => game.release && releaseDate(game.release)) : []
   const isUpcoming = contains(coming, [], [], stats)
   const saved = suggest && mode !== 'gems'
     ? eligible.filter(game => !isUpcoming(game) && !releaseDate(game.release) && (!selected || match(game))) : []

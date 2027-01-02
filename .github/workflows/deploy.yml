@@ -90,3 +90,4 @@ jobs:
           }
           check_url / grep -Fq '<div id="root">'
           check_url /api/session jq -e 'has("user") and .user == null'
+          check_url /api/discovery jq -e '(.games | length) > 800 and any(.games[]; .release)'

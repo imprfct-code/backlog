@@ -41,7 +41,7 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
   const [busy, setBusy] = useState(false)
   const term = text.trim().toLowerCase()
   const matches = store === 'PSN' ? [] : localGames.filter(game => term ? matchesTitle(game.title, term) : !hidden.includes(game.appId))
-  const candidates = [...matches, ...results.filter(result => !matches.some(match => match.appId === result.appId))]
+  const candidates = [...results, ...matches.filter(game => !results.some(result => game.appId === result.appId))]
   const matching = lookup(candidates)
   const library = games.filter(game => (term && matchesTitle(game.title, term)) || matching(game))
   const owned = lookup(library)
@@ -85,7 +85,10 @@ function GameSearch({select, hidden, games, hiddenGames, showHidden, restore, ed
     setMessage('')
     try {
       const games = await searchStore(term, platform)
-      setResults(games.map(result => localGames.find(entry => entry.appId === result.appId) ?? result))
+      setResults(games.map(result => {
+        const local = localGames.find(entry => entry.appId === result.appId)
+        return local ? {...local, release: result.release} : result
+      }))
       if (!games.length) setMessage('No results from ' + platform + '.')
     } catch (error) {
       setMessage((error as Error).message)

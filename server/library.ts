@@ -139,6 +139,9 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
       ON games(user_id, json_extract(game, '$.platform'), json_extract(game, '$.externalId'));
     CREATE INDEX IF NOT EXISTS games_feed ON games(json_extract(game, '$.review.updatedAt') DESC)
       WHERE json_extract(game, '$.review.isPublic') = 1;
+    CREATE INDEX IF NOT EXISTS playing_consoles ON games(json_extract(game, '$.title'))
+      WHERE json_extract(game, '$.hidden') IS NOT 1 AND json_extract(game, '$.status') = 'Playing'
+        AND json_extract(game, '$.platform') IN ('PSN', 'Xbox', 'Nintendo');
     CREATE VIEW IF NOT EXISTS visible_games AS
       SELECT rowid AS game_rowid, * FROM games WHERE json_extract(game, '$.hidden') IS NOT 1;
     CREATE TABLE IF NOT EXISTS playing_order (

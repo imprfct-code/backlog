@@ -13,14 +13,7 @@
     { "pattern": "backlog.imprfct.dev/api", "zone_name": "imprfct.dev" },
     { "pattern": "backlog.imprfct.dev/api/*", "zone_name": "imprfct.dev" }
   ],
-  "build": {
-    "command": "npm run build:cloudflare"
-  },
-  "assets": {
-    "directory": "./.tmp/worker-assets",
-    "binding": "ASSETS",
-    "run_worker_first": true
-  },
+  "services": [{ "binding": "CATALOG", "service": "backlog-catalog" }],
   "durable_objects": {
     "bindings": [{ "name": "BACKLOG", "class_name": "Backlog" }]
   },

@@ -3,6 +3,7 @@ import type { DiscoveryGame } from '../shared'
 import type { Wish } from '../wishlist'
 import { api } from './api'
 import { recommendations } from './taste'
+import { useRefresh } from './useRefresh'
 
 type Feedback = (game: Wish) => Promise<void>
 const noGames: DiscoveryGame[] = []
@@ -17,17 +18,15 @@ export function useRecommendations() {
 
 export function useDiscovery(enabled: boolean) {
   const [games, setGames] = useState<DiscoveryGame[] | null>()
+  const [attempt, setAttempt] = useState(0)
+  const refresh = useRefresh(6 * 60, enabled)
   useEffect(() => {
-    if (!enabled) {
-      if (games === null) setGames(undefined)
-      return
-    }
-    if (games !== undefined) return
+    if (!enabled) return
     let active = true
     api<{games: DiscoveryGame[]}>('/api/discovery')
-      .then(result => { if (active) setGames(result.games) })
-      .catch(() => { if (active) setGames(null) })
+      .then(result => { if (active) setGames(current => result.games.length ? result.games : current ?? []) })
+      .catch(() => { if (active) setGames(current => current ?? null) })
     return () => { active = false }
-  }, [enabled, games])
-  return {games: games ?? noGames, loading: enabled && games === undefined, failed: games === null, retry: () => setGames(undefined)}
+  }, [enabled, refresh, attempt])
+  return {games: games ?? noGames, loading: enabled && games === undefined, failed: games === null, retry: () => setAttempt(n => n + 1)}
 }

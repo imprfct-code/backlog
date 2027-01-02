@@ -11,8 +11,8 @@
     "check": "tsc --noEmit && tsc -p tsconfig.worker.json && oxlint --deny-warnings src server *.ts",
     "build": "npm run check && vite build",
     "build:cloudflare": "npm run check && node server/buildTimes.ts",
-    "dev:cloudflare": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev:cloudflare": "npm run build:cloudflare && wrangler dev --host localhost -c wrangler.jsonc -c wrangler.catalog.jsonc",
+    "deploy": "npm run check && wrangler deploy",
     "start": "node server/index.ts"
   },
   "dependencies": {

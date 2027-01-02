@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
 import { registerAuth } from './auth.ts'
 import { registerBackground } from './background.ts'
+import { consoleTimes } from './consoleTimes.ts'
 import { registerWishlist } from './wishlist.ts'
 import { registerPrices, registerRegions } from './prices.ts'
 import { registerGameInfo } from './gameInfo.ts'
@@ -25,7 +26,7 @@ type AppOptions = {
   trustProxy: boolean
 }
 
-export function createApp({ db, loadTimes, origins, development, trustProxy }: AppOptions) {
+export function createApp({ db, loadTimes: catalog, origins, development, trustProxy }: AppOptions) {
   const app = express()
   if (trustProxy) app.set('trust proxy', 1)
   app.use((req, res, next) => {
@@ -61,6 +62,8 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   app.use('/api', express.json())
 
   registerAuth(app, db)
+  const estimates = consoleTimes(db, catalog)
+  const loadTimes = {...catalog, times: estimates.times}
   const regions = registerRegions(app, db)
   const syncLibrary = registerLibrary(app, db, loadTimes)
   registerNotifications(app, db)
@@ -85,7 +88,9 @@ export function createApp({ db, loadTimes, origins, development, trustProxy }: A
   app.use(handleError)
   async function syncNext() {
     const next = await syncLibrary()
-    return Math.min(next, await checkWishes())
+    const wishes = await checkWishes()
+    await estimates.refresh()
+    return Math.min(next, wishes)
   }
   return {app, syncNext}
 }

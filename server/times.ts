@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { DiscoveryGame, GameStats, GameTimes } from '../shared.ts'
 import { tierKey } from '../tiers.ts'
 
-export const catalogVersion = 9
+export const catalogVersion = 10
 const gameTitle = z.string().min(1).max(256)
 const request = z.strictObject({
   titles: z.array(gameTitle).max(20_000),
@@ -12,10 +12,12 @@ const request = z.strictObject({
 })
 
 export type TimeIndex = Record<string, GameTimes | null>
+export type PendingTimes = Record<string, {id: number, slug: string}>
 export type TagIndex = { names: string[], rows: string[] }
-export type TimeData = { times: TimeIndex, tags?: TagIndex, discovery?: DiscoveryGame[] }
+export type TimeData = { times: TimeIndex, pending: PendingTimes, tags?: TagIndex, discovery?: DiscoveryGame[] }
 export type TimeLoader = {
   times(): Promise<TimeIndex | undefined>
+  pending(): Promise<PendingTimes | undefined>
   tags(): Promise<TagIndex | undefined>
   discovery(): Promise<DiscoveryGame[] | undefined>
 }
@@ -95,21 +97,40 @@ export function lookupMetadata(index: TagIndex, title: string, steamId?: string)
   }
 }
 
-export function assetTimes(assets: { fetch(url: string): Promise<Pick<Response, 'ok' | 'arrayBuffer'>> }): TimeLoader {
+type Assets = {
+  fetch(url: string, init: {headers: Record<string, string>}): Promise<Pick<Response, 'ok' | 'status' | 'headers' | 'arrayBuffer'>>
+}
+
+export function assetTimes(assets: Assets): TimeLoader {
   function cached<T>(file: string, parse: (text: string) => T) {
     let loading: Promise<T | undefined> | undefined
+    let current: T | undefined
+    let etag: string | null = null
+    let expires = 0
     async function read() {
-      const asset = await assets.fetch('https://assets.local/_times/' + file)
+      const headers: Record<string, string> = {}
+      if (etag) headers['If-None-Match'] = etag
+      const asset = await assets.fetch('https://assets.local/_times/' + file, {headers})
+      if (asset.status === 304) return current
       if (!asset.ok) throw new Error('Missing catalog data')
-      return parse(gunzipSync(new Uint8Array(await asset.arrayBuffer())).toString())
+      current = parse(gunzipSync(new Uint8Array(await asset.arrayBuffer())).toString())
+      etag = asset.headers.get('etag')
+      return current
     }
-    return () => loading ??= read().catch(() => {
-      loading = undefined
-      return undefined
-    })
+    return async () => {
+      if (Date.now() < expires) return current
+      return loading ??= read().then(data => {
+        expires = Date.now() + 6 * 60 * 60_000
+        return data
+      }).catch(() => {
+        expires = Date.now() + 60_000
+        return current
+      }).finally(() => { loading = undefined })
+    }
   }
   return {
     times: cached('index.bin', text => Object.setPrototypeOf(JSON.parse(text), null)),
+    pending: cached('pending.bin', text => Object.setPrototypeOf(JSON.parse(text), null)),
     tags: cached('tags.bin', text => {
       const rows = text.split('\n')
       return { names: JSON.parse(rows.shift()!), rows }

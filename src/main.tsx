@@ -11,6 +11,7 @@ import { recommendations, type PickFilter } from './taste'
 import { useStoreRegions } from './useStoreRegions'
 import { useLists } from './useLists'
 import { useProgress } from './useProgress'
+import { useRefresh } from './useRefresh'
 import { useNavigation } from './navigation'
 import { Landscape } from './SceneDetails'
 import { applyGameChanges, changeGameVisibility, prunePlan, resolveStatus, type CatalogGame, type Game, type GameChanges, type GameInput, type GameStats, type GameTimes, type PlayPlan, type Status, type SyncStatus, type User } from '../shared'
@@ -78,7 +79,8 @@ function storeGuestPlan(plan: PlayPlan | null) {
 function useTimes(games: Game[], wishlist: Wish[], dismissed: Wish[], board: TierBoard | undefined, enabled: boolean) {
   const [data, setData] = useState<GameMetadata | null>()
   const [attempt, setAttempt] = useState(0)
-  const previous = useRef<{ids: Map<string, string>, data: GameMetadata}>(null)
+  const refresh = useRefresh(6 * 60, enabled)
+  const previous = useRef<{ids: Map<string, string>, data: GameMetadata, refresh: number}>(null)
   const payload = useMemo(() => {
     const steamIds = new Map<string, string>()
     for (const game of [...games, ...catalog, ...upcoming, ...(board?.custom ?? []), ...wishlist, ...dismissed]) {
@@ -100,7 +102,7 @@ function useTimes(games: Game[], wishlist: Wish[], dismissed: Wish[], board: Tie
     const stats: Record<string, GameStats> = Object.create(null)
     const titles: string[] = []
     for (const [title, id] of ids) {
-      if (cached && cached.ids.get(title) === id) {
+      if (cached?.refresh === refresh && cached.ids.get(title) === id) {
         if (cached.data.times[title]) times[title] = cached.data.times[title]
         if (cached.data.tags?.[title]) tags[title] = cached.data.tags[title]
         if (cached.data.stats?.[title]) stats[title] = cached.data.stats[title]
@@ -122,12 +124,12 @@ function useTimes(games: Game[], wishlist: Wish[], dismissed: Wish[], board: Tie
         Object.assign(stats, result.stats)
       }
       const data = {times, tags, stats}
-      previous.current = {ids, data}
+      previous.current = {ids, data, refresh}
       setData(data)
     }
-    load().catch(() => { if (active) setData(cached ? {times, tags, stats} : null) })
+    load().catch(() => { if (active) setData(cached?.data ?? null) })
     return () => { active = false }
-  }, [payload, attempt, enabled])
+  }, [payload, attempt, enabled, refresh])
   return {times: data && data.times, tags: data?.tags, stats: data?.stats, retryTimes: () => setAttempt(value => value + 1)}
 }
 

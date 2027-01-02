@@ -1,32 +1,21 @@
-import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip, gunzipSync } from 'node:zlib'
 import { JSONParser } from '@streamparser/json-node'
 import { steamCover } from '../catalog.ts'
 import type { DiscoveryGame, GameStats, GameTimes } from '../shared.ts'
+import { dailyCache } from './dailyCache.ts'
 import { excludedFromDiscovery, mergeReleases, upcomingGames } from './discovery.ts'
 import { baseTitle, catalogVersion, normalizeTitle, type TagIndex } from './times.ts'
 
 const dataset = 'https://github.com/leinstay/steamdb/releases/latest/download/steamdb.min.json.gz'
-const cache = 'data/recent-catalog.json'
 const gameUrl = /^https:\/\/howlongtobeat\.com\/game(?:\/|\?id=)(\d+)\/?$/
-const day = 24 * 60 * 60 * 1000
 export type RecentCatalog = { version: number, times: Record<string, GameTimes>, tags: TagIndex, discovery: DiscoveryGame[] }
 type Model = {through: string, neighbors: Record<number, GameStats['neighbors']>, acclaim: Record<string, number>}
-let current: RecentCatalog | undefined
-let refreshAfter = 0
-let loading: Promise<void> | undefined
-let refreshing: Promise<void> | undefined
 
 function minutes(hours: unknown) {
   if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0) return null
   return Math.max(1, Math.round(hours * 60))
-}
-
-async function loadCache() {
-  const { mtimeMs } = await stat(cache)
-  current = JSON.parse(await readFile(cache, 'utf8'))
-  refreshAfter = current?.version === catalogVersion ? mtimeMs + day : 0
 }
 
 export async function fetchRecentTimes() {
@@ -137,24 +126,8 @@ export async function fetchRecentTimes() {
   }
 }
 
-async function refresh() {
-  const index = await fetchRecentTimes()
-  current = index
-  refreshAfter = Date.now() + day
-  const temp = `${cache}.${process.pid}.tmp`
-  await writeFile(temp, JSON.stringify(index))
-  await rename(temp, cache)
-}
-
-export async function recentTimes() {
-  await (loading ??= loadCache().catch(() => {}))
-  if (Date.now() >= refreshAfter) {
-    refreshing ??= refresh().catch(() => {
-      refreshAfter = Date.now() + 15 * 60 * 1000
-    }).finally(() => {
-      refreshing = undefined
-    })
-    if (!current) await refreshing
-  }
-  return current
-}
+export const recentTimes = dailyCache<RecentCatalog>('data/recent-catalog.json', fetchRecentTimes, text => {
+  const catalog: RecentCatalog = JSON.parse(text)
+  if (catalog.version !== catalogVersion) throw new Error('Outdated catalog')
+  return catalog
+})

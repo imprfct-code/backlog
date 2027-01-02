@@ -90,11 +90,11 @@ function useStoreSearch(term: string, platform: Source) {
 
 function matchingGames(query: string, wishlist: Wish[], store: Source, matches: Wish[], games: Game[]) {
   const results = wishlist.filter(game => matchesTitle(game.title, query))
-  const local = store === 'PSN' ? [] : [...upcoming, ...released].filter(game => matchesTitle(game.title, query))
+  const local: Wish[] = store === 'PSN' ? [] : [...upcoming, ...released].filter(game => matchesTitle(game.title, query))
   for (const game of [...local, ...matches]) {
     const index = results.findIndex(other => sameGame(other, game))
     if (index < 0) results.push(game)
-    else if (game.release && !results[index].release) results[index] = {...results[index], release: game.release}
+    else if (game.release) results[index] = {...results[index], release: game.release}
   }
   let added = 0
   for (const game of games) {
@@ -221,7 +221,7 @@ export default function Wishlist({games, wishlist, preparing, regions, change, a
         const inLibrary = owned(item)
         const reason = explain && recommendation(item)?.reason
         const canDismiss = explain && !isDismissed(item)
-        const date = releaseDate(item.release)
+        const date = releaseDate((item.appId && prices?.releaseLabel) || item.release)
         const release = prices?.upcoming === false ? undefined : date
         const detail = date ? 'Released' : !reason && (item.genre || item.platform)
         const pending = wish && !prices && loadingPrices

@@ -1,33 +1,18 @@
-import { readFile, rename, writeFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { parse } from 'csv-parse'
 import type { GameTimes } from '../shared.ts'
+import { dailyCache } from './dailyCache.ts'
 import { recentTimes, type RecentCatalog } from './recentTimes.ts'
-import { normalizeTitle, type TimeData, type TimeIndex } from './times.ts'
+import { normalizeTitle, type PendingTimes, type TimeData, type TimeIndex } from './times.ts'
 
 const dataset = 'https://raw.githubusercontent.com/johagan94/hltb-dataset-plugin/main/dataset/hltb_dataset.csv'
-const cache = 'data/hltb-2026-03-27-v3.json'
 // Titles renamed since the historical snapshot, keyed by HowLongToBeat ID.
 const renamed = new Map([[155676, 'Hela: of Mice & Magic']])
-type Titles = Map<string, { year: string, times?: GameTimes, genres?: string, studio?: string }[]>
+type Titles = Map<string, { year: string, times?: GameTimes, genres?: string, studio?: string, pending?: PendingTimes[string] }[]>
 
 function minutes(hours: string) {
   const value = Number(hours)
   return Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value * 60)) : null
-}
-
-async function loadTitles(): Promise<Titles> {
-  try {
-    return new Map(JSON.parse(await readFile(cache, 'utf8')))
-  } catch {
-    // Rebuild a missing or incomplete cache from the public snapshot.
-  }
-
-  const index = await fetchTitles()
-  const temp = `${cache}.${process.pid}.tmp`
-  await writeFile(temp, JSON.stringify([...index]))
-  await rename(temp, cache)
-  return index
 }
 
 export async function fetchTitles(): Promise<Titles> {
@@ -44,11 +29,15 @@ export async function fetchTitles(): Promise<Titles> {
         complete: minutes(row.completionist),
       }
       const timed = times.main || times.extra || times.complete
-      if (!times.id || (!timed && !row.genres)) continue
+      const pending = !timed && Number(row.release_year) >= 2025 ? {
+        id: times.id,
+        slug: row.name.toLowerCase().replace(/[®™']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+      } : undefined
+      if (!times.id || (!timed && !row.genres && !pending)) continue
       const key = normalizeTitle(row.name)
       if (!key) continue
       const studio = row.developer?.split(',')[0].replace(/\s+/g, ' ').trim().slice(0, 100)
-      const entry = { year: row.release_year, times: timed ? times : undefined, genres: row.genres || undefined, studio }
+      const entry = { year: row.release_year, times: timed ? times : undefined, genres: row.genres || undefined, studio, pending }
       const alias = renamed.get(times.id)
       for (const name of alias ? [key, normalizeTitle(alias)] : [key]) {
         const matches = index.get(name) ?? []
@@ -65,10 +54,12 @@ export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | u
   if (!titles?.size && !recent) return undefined
 
   const index: TimeIndex = Object.create(null)
+  const pending: PendingTimes = Object.create(null)
   const byId = new Map<number, GameTimes>()
   const rows = recent?.tags.rows.slice() ?? []
   const codes = new Map(recent?.tags.names.map((name, i) => [name, i]))
   for (const [key, entries] of titles ?? []) {
+    if (entries.length === 1 && entries[0].pending?.slug) pending[key] = entries[0].pending
     // Keep ambiguous titles out of the genre fallback, including console editions.
     if (entries.length === 1 && entries[0].genres) {
       const genres = entries[0].genres.split(',').map(name => name.trim()).filter(Boolean)
@@ -87,6 +78,7 @@ export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | u
     }
   }
   for (const [key, fresh] of Object.entries(recent?.times ?? {})) {
+    delete pending[key]
     const previous = byId.get(fresh.id)
     index[key] = previous ? {
       id: fresh.id,
@@ -96,18 +88,15 @@ export function indexTimes(titles: Titles | undefined, recent: RecentCatalog | u
     } : fresh
   }
   const tags = rows.length ? {names: [...codes.keys()], rows: rows.sort()} : undefined
-  return { times: index, tags, discovery: recent?.discovery }
+  return { times: index, pending, tags, discovery: recent?.discovery }
 }
 
-let loading: Promise<Titles | undefined> | undefined
+const loadTitles = dailyCache<Titles>('data/hltb-v5.json', fetchTitles,
+  text => new Map(JSON.parse(text)), titles => JSON.stringify([...titles]))
 let cached: { titles?: Titles; recent?: RecentCatalog; index?: TimeData } | undefined
 
 async function loadIndex() {
-  loading ??= loadTitles().catch(() => {
-    loading = undefined
-    return undefined
-  })
-  const [titles, recent] = await Promise.all([loading, recentTimes().catch(() => undefined)])
+  const [titles, recent] = await Promise.all([loadTitles(), recentTimes().catch(() => undefined)])
   if (!cached || cached.titles !== titles || cached.recent !== recent) {
     cached = { titles, recent, index: indexTimes(titles, recent) }
   }
@@ -116,6 +105,7 @@ async function loadIndex() {
 
 export const loadLocalTimes = {
   times: async () => (await loadIndex())?.times,
+  pending: async () => (await loadIndex())?.pending,
   tags: async () => (await loadIndex())?.tags,
   discovery: async () => (await recentTimes())?.discovery,
 }

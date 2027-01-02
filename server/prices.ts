@@ -5,7 +5,7 @@ import { requireUser } from './auth.ts'
 import type { Database } from './database.ts'
 import { limitRequests } from './limits.ts'
 import { psnProducts } from './psn.ts'
-import { steamItems, steamProducts } from './search.ts'
+import { releaseLabel, steamItems, steamProducts } from './search.ts'
 import { watchWishlist } from './wishAlerts.ts'
 import { wishInput } from './wishlist.ts'
 
@@ -81,16 +81,19 @@ async function steam(games: Game[], country: string): Promise<GamePrices[]> {
     const item = items.find(item => item.id === id)
     if (!item || item.success !== 1) return {}
     const option = item.best_purchase_option
-    const upcoming = item.release && !!item.release.is_coming_soon
-    const release = item.release?.steam_release_date
+    const timing = {
+      upcoming: item.release && !!item.release.is_coming_soon,
+      release: item.release?.steam_release_date,
+      releaseLabel: releaseLabel(item.release),
+    }
     const current = item.is_free ? 'Free' : option?.formatted_final_price
-    if (!current) return { upcoming, release }
+    if (!current) return timing
     const url = 'https://store.steampowered.com/app/' + id + '/?cc=' + country.toLowerCase()
     const discount = option?.hide_discount_pct_for_compliance || option?.price_cannot_be_displayed_as_discount
       ? undefined : option?.discount_pct
     const cents = option?.final_price_in_cents
     const amount = item.is_free ? 0 : cents === undefined ? undefined : cents / 100
-    return { upcoming, release, Steam: offer(url, current, option?.formatted_original_price, discount, amount) }
+    return { ...timing, Steam: offer(url, current, option?.formatted_original_price, discount, amount) }
   })
 }
 
