@@ -15,7 +15,7 @@ import { avatarFor } from './avatars.ts'
 import { appendGame, readLists, removeFromLists } from './lists.ts'
 import { readPlan, removeFromPlan, storedPlan } from './plan.ts'
 import { indexImports, registerProgress } from './progress.ts'
-import { parsePsn } from './psn.ts'
+import { parsePsn, titleKey } from './psn.ts'
 import { parseSteam } from './steam.ts'
 import { lookupTime, type TimeIndex, type TimeLoader } from './times.ts'
 import { readTiers, removeFromTiers } from './tiers.ts'
@@ -72,10 +72,6 @@ function updateReview(review?: Review | null, previous?: Review | null) {
   if (previous && previous.text === review.text && previous.rating === review.rating &&
     previous.isPublic === review.isPublic) return previous
   return { ...review, updatedAt: Date.now() }
-}
-
-function titleKey(title: string) {
-  return title.replace(/[®™]/g, '').trim().toLowerCase()
 }
 
 function mergeGame(platform: Source, item: ImportedGame, previous?: Game): Game {
@@ -197,6 +193,10 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
     return platformGames.all(userId, platform).map(readGame)
   }
 
+  function removedIds(userId: string, platform: Source) {
+    return new Set(exclusions.all(userId, platform).map(row => String(row.external_id)))
+  }
+
   const limit = limitRequests(db, 'sync', {
     limit: 6,
     windowMs: 10 * 60 * 1000,
@@ -204,7 +204,7 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
     skip: req => req.route.path === '/api/import' && !req.body?.profile,
     message: 'Too many sync requests. Try again in 10 minutes.',
   })
-  const progress = registerProgress(app, db, limit, gamesFor)
+  const progress = registerProgress(app, db, limit, gamesFor, removedIds)
 
   function duplicateMessage(userId: string, game: Game) {
     for (const row of platformGames.iterate(userId, game.platform)) {
@@ -513,7 +513,7 @@ export function registerLibrary(app: Express, db: Database, load: TimeLoader) {
     const result = db.transaction(() => {
       const now = Date.now()
       if (profile && !saveProfile.get(profile.split(/[?#]/, 1)[0], now, now, userId, platform, syncId)) return
-      const removed = new Set(exclusions.all(userId, platform).map(row => row.external_id))
+      const removed = removedIds(userId, platform)
       const incoming = items.filter(({ externalId, psnPlayId, title }) => {
         if (platform === 'PSN' && removed.has('title:' + titleKey(title))) return false
         if (!removed.has(externalId) && (!psnPlayId || !removed.has(psnPlayId))) return true

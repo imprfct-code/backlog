@@ -160,7 +160,7 @@ export function changeGameVisibility(game: Game, hidden: boolean): Game {
   }
 }
 
-type PlayProgress = Pick<Game, 'minutes' | 'lastPlayed' | 'earned' | 'total'>
+type PlayProgress = Progress & Pick<Game, 'minutes' | 'externalId'>
 export type GameProgress = PlayProgress & Pick<Game, 'id' | 'activity'>
 
 function updatedAchievements(item: PlayProgress, previous?: Game) {
@@ -188,6 +188,9 @@ export function mergedProgress(item: PlayProgress, previous?: Game) {
 
 export function applyProgress(game: Game, item: PlayProgress) {
   const next = resolveStatus({...game, ...mergedProgress(item, game)})
+  if (!game.externalId && item.externalId) {
+    return {...next, externalId: item.externalId, psnPlayId: item.psnPlayId, psnPlatform: item.psnPlatform, kept: true}
+  }
   if (next.minutes === game.minutes && next.lastPlayed === game.lastPlayed && next.earned === game.earned &&
     next.total === game.total && next.status === game.status) return game
   return next

@@ -128,19 +128,33 @@ function minutes(duration: string | null | undefined) {
   return total
 }
 
-function titleKey(title: string, platform?: string) {
-  return title.toLowerCase().replace(/[®™]/g, '').trim() + ':' + (platform?.trim().toLowerCase() ?? '')
+export function titleKey(title: string, platform?: string) {
+  const key = title.replace(/[®™]/g, '').trim().toLowerCase()
+  return platform === undefined ? key : key + ':' + platform.trim().toLowerCase()
 }
 
-function uniqueEditions<T extends Pick<ImportedGame, 'title' | 'psnPlatform'>>(games: T[]) {
+function uniqueEditions<T extends Pick<ImportedGame, 'title' | 'psnPlatform'>>(games: T[], by: 'title' | 'platform' = 'platform') {
   const editions = new Map<string, T | null>()
   for (const game of games) {
-    for (const platform of game.psnPlatform?.split(',') ?? ['']) {
+    const platforms = by === 'title' ? [undefined] : game.psnPlatform?.split(',') ?? ['']
+    for (const platform of platforms) {
       const key = titleKey(game.title, platform)
       editions.set(key, editions.has(key) ? null : game)
     }
   }
   return editions
+}
+
+// Manual entries have no console generation. Only link a title with one possible edition.
+export function matchManualPsn(games: Game[], items: ImportedGame[], matches: Map<string, Game>, removed: Set<string>) {
+  const stored = uniqueEditions(games, 'title')
+  for (const [key, item] of uniqueEditions(items, 'title')) {
+    const game = stored.get(key)
+    if (!key || !item || !game || game.externalId || game.hidden || game.detached) continue
+    if (matches.has(item.externalId) || (item.psnPlayId && matches.has(item.psnPlayId))) continue
+    if (removed.has('title:' + key) || removed.has(item.externalId) || (item.psnPlayId && removed.has(item.psnPlayId))) continue
+    matches.set(item.externalId, game)
+  }
 }
 
 // Keep both PSN identifiers so later imports work with either history or trophies alone.

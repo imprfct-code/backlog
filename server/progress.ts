@@ -7,7 +7,7 @@ import {
 } from '../shared.ts'
 import { requireUser } from './auth.ts'
 import type { Database } from './database.ts'
-import { fetchPsn, psnMatches } from './psn.ts'
+import { fetchPsn, matchManualPsn, psnMatches } from './psn.ts'
 import { fetchSteam } from './steam.ts'
 
 const interval = syncIntervalHours * 60 * 60 * 1000
@@ -21,8 +21,8 @@ const connection = z.object({
 })
 type Connection = z.infer<typeof connection>
 
-function progress({id, minutes, lastPlayed, earned, total, activity}: Game): GameProgress {
-  return {id, minutes, lastPlayed, earned, total, activity}
+function progress({id, externalId, psnPlayId, psnPlatform, minutes, lastPlayed, earned, total, activity}: Game): GameProgress {
+  return {id, externalId, psnPlayId, psnPlatform, minutes, lastPlayed, earned, total, activity}
 }
 
 export function indexImports(platform: Source, games: Game[], items: ImportedGame[]) {
@@ -35,7 +35,8 @@ export function indexImports(platform: Source, games: Game[], items: ImportedGam
 }
 
 export function registerProgress(app: Express, db: Database, limit: RequestHandler,
-  readGames: (userId: string, platform: Source) => Game[]) {
+  readGames: (userId: string, platform: Source) => Game[],
+  removedIds: (userId: string, platform: Source) => Set<string>) {
   db.transaction(() => {
     const columns = db.prepare('PRAGMA table_info(import_profiles)').all()
     if (!columns.some(column => column.name === 'synced_at')) {
@@ -67,13 +68,13 @@ export function registerProgress(app: Express, db: Database, limit: RequestHandl
       [platform, {syncedAt, failed: attemptedAt > (syncedAt ?? 0)}]))
   }
 
-  function attached(userId: string, platform: Source) {
-    return readGames(userId, platform).filter(game => game.externalId && !game.detached && !game.hidden)
+  function syncGames(userId: string, platform: Source, includeManual = false) {
+    return readGames(userId, platform).filter(game => (game.externalId || includeManual) && !game.detached && !game.hidden)
   }
 
   async function load({userId, platform, profile, syncId}: Pick<Connection, 'userId' | 'platform' | 'profile' | 'syncId'>,
     mode: 'import' | 'manual' | 'auto') {
-    const games = mode === 'import' ? readGames(userId, platform) : attached(userId, platform)
+    const games = mode === 'import' ? readGames(userId, platform) : syncGames(userId, platform, platform === 'PSN')
     if (mode !== 'import' && !games.length) return []
     running.add(syncId)
     try {
@@ -96,12 +97,16 @@ export function registerProgress(app: Express, db: Database, limit: RequestHandl
         const now = Date.now()
         if (!finish.get(now, now, userId, platform, syncId)) return {error: platform + ' connection changed.'}
         // Re-read after the network request so edits, hides and deletions take effect.
-        const matches = indexImports(platform, attached(userId, platform), items)
+        const games = readGames(userId, platform)
+        const matches = indexImports(platform, games, items)
+        if (platform === 'PSN' && games.some(game => !game.externalId && !game.hidden && !game.detached)) {
+          matchManualPsn(games, items, matches, removedIds(userId, platform))
+        }
         // PSN may send trophies and play history separately for the same game.
         const changed = new Map<string, Game>()
         for (const item of items) {
           const match = matches.get(item.externalId) ?? (item.psnPlayId ? matches.get(item.psnPlayId) : undefined)
-          if (!match) continue
+          if (!match || match.hidden || match.detached) continue
           const previous = changed.get(match.id) ?? match
           const game = applyProgress(previous, item)
           if (game !== previous) changed.set(game.id, trackSync(game, previous))
@@ -125,7 +130,7 @@ export function registerProgress(app: Express, db: Database, limit: RequestHandl
     const results = await Promise.all(links.map(link => sync(link, 'manual')))
     const updated = results.reduce((sum, result) => sum + (result.updated ?? 0), 0)
     const errors = results.flatMap(result => result.error ? [result.error] : [])
-    const games = links.flatMap(({platform}) => attached(userId, platform).map(progress))
+    const games = links.flatMap(({platform}) => syncGames(userId, platform).map(progress))
     res.json({sync: status(userId), games, updated, errors})
   })
 
@@ -133,7 +138,7 @@ export function registerProgress(app: Express, db: Database, limit: RequestHandl
     const userId = res.locals.user.id
     const sync = status(userId)
     const games = sources.flatMap(platform => (sync[platform]?.syncedAt ?? 0) > Number(req.query.since ?? 0)
-      ? attached(userId, platform).map(progress) : [])
+      ? syncGames(userId, platform).map(progress) : [])
     res.json({sync, games})
   })
 
